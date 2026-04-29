@@ -1,0 +1,6 @@
+2024-06-15 15:00:01.000 [INFO] FirebaseMessaging: Push notification received - incoming VoIP call
+2024-06-15 15:00:01.200 [INFO] AppLifecycle: App wake up from background
+2024-06-15 15:00:01.500 [WARN] AuthManager: Token is missing - token not found in keychain
+2024-06-15 15:00:02.000 [INFO] XMPPService: XMPP connecting to server
+2024-06-15 15:00:05.000 [ERROR] XMPPService: XMPP connection error - authentication failed, no valid token
+2024-06-15 15:00:05.500 [ERROR] CallManager: Call failed - unable to establish signaling

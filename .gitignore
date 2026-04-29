@@ -1,0 +1,46 @@
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+venv/
+
+# ── Node.js ──
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.turbo/
+
+# ── IDE ──
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ── Env ──
+.env
+.env.local
+.env.*.local
+
+# ── Logs ──
+*.log
+npm-debug.log*
+
+# ── Data (real user logs) ──
+data/
+
+# ── DB ──
+*.db
+*.sqlite3
+
+# ── OS ──
+Thumbs.db
+__MACOSX/
+*.db-shm
+*.db-wal

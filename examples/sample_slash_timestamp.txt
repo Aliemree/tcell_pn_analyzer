@@ -1,0 +1,19 @@
+2026/04/17 20:06:25:658 FirebaseMessaging: Push notification received - incoming VoIP call callId=call-abc-123
+2026/04/17 20:06:25:780 AppLifecycle: App wake up from background
+2026/04/17 20:06:26:100 AuthManager: Token is ready - device token refreshed
+2026/04/17 20:06:26:500 XMPPService: XMPP connecting to server
+2026/04/17 20:06:27:200 XMPPService: XMPP authenticated and session established
+2026/04/17 20:06:27:500 CallManager: RINGING sent to remote party
+2026/04/17 20:06:28:000 JitsiMeetSDK: Room joined - conference room=room-xyz-789
+2026/04/17 20:06:28:500 WebRTC: createOffer SDP offer sent
+2026/04/17 20:06:29:100 WebRTC: setRemoteDescription answer received
+2026/04/17 20:06:29:500 WebRTC: ICE connection state: checking
+2026/04/17 20:06:30:200 WebRTC: ICE connection state: connected
+2026/04/17 20:06:30:800 WebRTC: onAddStream remote stream added
+2026/04/17 20:06:31:000 CallManager: Call active and established
+2026/04/17 20:06:33:000 WebRTC: CONNECTION_STATS bitrate=64000 packetLoss=0 jitter=10 audioLevel=0.45
+2026/04/17 20:06:35:000 WebRTC: CONNECTION_STATS bitrate=64000 packetLoss=0 jitter=11 audioLevel=0.52
+2026/04/17 20:09:31:000 CallManager: Call terminated
+2026/04/17 20:09:31:100 CallManager: Call duration: 180 seconds
+2026/04/17 20:09:31:200 CallManager: Call End Reason: normal
+2026/04/17 20:09:31:300 CallManager: reason: other_party_left

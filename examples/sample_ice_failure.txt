@@ -1,0 +1,11 @@
+2024-06-15 16:00:01.000 [INFO] FirebaseMessaging: Push notification received
+2024-06-15 16:00:01.200 [INFO] AppLifecycle: App wake up
+2024-06-15 16:00:01.500 [INFO] AuthManager: Token is ready
+2024-06-15 16:00:02.000 [INFO] XMPPService: XMPP connected and authenticated
+2024-06-15 16:00:03.000 [INFO] JitsiMeetSDK: Conference room joined - room_xyz789
+2024-06-15 16:00:04.000 [INFO] WebRTC: createOffer - SDP offer sent
+2024-06-15 16:00:04.500 [INFO] WebRTC: setRemoteDescription answer received
+2024-06-15 16:00:05.000 [INFO] WebRTC: ICE connection state: checking
+2024-06-15 16:00:08.000 [INFO] WebRTC: ICE connection state: failed
+2024-06-15 16:00:08.500 [WARN] WebRTC: Transport is empty. Not dispatching callStats.
+2024-06-15 16:00:10.000 [ERROR] CallManager: Call failed - no media path established
