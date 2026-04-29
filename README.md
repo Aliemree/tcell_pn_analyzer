@@ -1,181 +1,149 @@
 # NP_AI — VoIP Log Analysis System
 
-Production-grade VoIP log analysis platform for **Push Notification (PN)**, **XMPP signaling**, and **WebRTC media** call flow diagnostics.
+Turkcell BiP mobil uygulaması için **Push Notification (PN)**, **XMPP sinyalleşme** ve **WebRTC medya** çağrı akışı teşhis platformu.
 
-Designed for telecom-grade debugging of Android & iOS mobile application logs.
+Android ve iOS ham log dosyalarını analiz ederek çağrı hatalarının kök nedenini belirler.
 
 ---
 
-## 🎯 Ne Yapar?
+## Ne Yapar?
 
-Yüklenen ham mobil logları analiz ederek şu soruları cevaplayır:
+Yüklenen ham mobil logları analiz ederek şu soruları cevaplar:
 
 | Soru | Tespit Edilen Olay |
 |---|---|
-| Push Notification ulaştı mı? | `PN_RECEIVED` / `PN_FAILURE` |
-| Uygulama uyandı mı? | `APP_WAKE` |
-| Token hazır mıydı? | `TOKEN_READY` / `TOKEN_MISSING` |
-| XMPP bağlantısı kuruldu mu? | `XMPP_CONNECTED` / `XMPP_ERROR` |
-| Oda'ya katılım oldu mu? | `ROOM_JOINED` |
-| ICE bağlantısı başarılı mı? | `ICE_CONNECTED` / `ICE_FAILED` |
-| Medya aktı mı? | `MEDIA_FLOWING` (CONNECTION_STATS) |
+| Push Notification ulaştı mı? | `PN_RECEIVED` / `PN_FAILURE` (20+ pattern) |
+| Uygulama uyandı mı? | `APP_WAKE` / `APP_LAUNCH` |
+| Token hazır mıydı? | `TOKEN_READY` / `TOKEN_MISSING` / `TOKEN_DELAY` |
+| XMPP bağlantısı kuruldu mu? | `XMPP_CONNECTED` / `XMPP_ERROR` / `XMPP_TIMEOUT` |
+| Çağrı cevaplanıp konferansa katılım oldu mu? | `CALL_ANSWERED` / `CONFERENCE_JOINED` |
+| ICE bağlantısı başarılı mı? | `ICE_CONNECTED` / `ICE_FAILED` / `ICE_TIMEOUT` |
+| Medya aktı mı? | `MEDIA_ESTABLISHED` / `P2P_ESTABLISHED` |
+| İstemci tarafı çökme var mı? | `JS_CRASH` / `JINGLE_TIMEOUT` |
 | Çağrı neden bitti? | `CALL_TERMINATED` + reason |
 
 Sonuç olarak **deterministik root cause analizi** üretir — tahmin yapmaz, sadece log kanıtı kullanır.
 
 ---
 
-## 📂 Proje Yapısı
+## Temel Özellikler
+
+- **txnId-driven analiz** — Belirli bir txnId etrafında ±30s bağlam penceresi ile odaklanmış analiz
+- **49 event tipi** tanıma (Android + iOS)
+- **124 regex pattern** ile VoIP event çıkarma
+- **18 sınıflandırma** tipi (CLIENT_CRASH, MEDIA_FAILURE, TOKEN_DELAY, vb.)
+- **20+ PN detection pattern** (FCM, APNs, PushKit, CallKit)
+- **Event correlation** — PN alınmadıysa bile 2+ downstream sinyalden çıkarım
+- **Secondary issues** — Ana teşhisin yanında tüm ek sorunları listeler
+- **Timeline** — Kronolojik olay akışı, max 15 önemli event (öncelik sıralamalı)
+- **Türkçe çıktı** — Root cause ve summary Türkçe
+- **SQLite** ile analiz geçmişi kalıcı depolama
+- **Dark theme** Next.js frontend
+
+---
+
+## Proje Yapısı
 
 ```
 NP_AI/
-├── backend/                    # FastAPI backend
-│   ├── main.py                 # API entry point
-│   ├── requirements.txt        # Python bağımlılıkları
+├── backend/                        # FastAPI backend (Python 3.13)
+│   ├── main.py                     # API entry point, endpoint tanımları
+│   ├── requirements.txt            # Python bağımlılıkları
 │   ├── models/
-│   │   └── schemas.py          # Pydantic data modelleri
+│   │   └── schemas.py              # Pydantic modeller, EventType (49), Classification (18)
 │   ├── parser/
-│   │   ├── android_parser.py   # Android (Logcat/App) log parser
-│   │   ├── ios_parser.py       # iOS (os_log/NSLog) log parser
-│   │   └── log_parser.py       # Unified parser + ZIP extract + platform detection
+│   │   ├── android_parser.py       # Android log parser (Logcat formatı)
+│   │   ├── ios_parser.py           # iOS log parser (os_log/NSLog)
+│   │   └── log_parser.py           # Platform algılama, ZIP extract, fallback logic
 │   ├── event_engine/
-│   │   └── engine.py           # 40+ regex rule ile VoIP event extraction
+│   │   ├── engine.py               # 124 regex pattern ile VoIP event extraction
+│   │   └── time_filter.py          # Zaman aralığı filtreleme
+│   ├── txn_analyzer/
+│   │   └── analyzer.py             # txnId-driven PN Case Analysis motoru
+│   │                                 # (PN tespiti, flow detection, classification,
+│   │                                 #  secondary issues, timeline limiting, summary)
 │   ├── sessionizer/
-│   │   └── sessionizer.py      # call_id / room / time-clustering ile session gruplama
+│   │   └── sessionizer.py          # call_id / room / time-clustering ile session gruplama
 │   ├── timeline/
-│   │   └── builder.py          # Kronolojik timeline + delta_ms hesaplama
+│   │   └── builder.py              # Kronolojik timeline + delta_ms hesaplama
 │   ├── rule_engine/
-│   │   └── rules.py            # Deterministik 10-kural sınıflandırma motoru
-│   └── ai_explainer/
-│       └── explainer.py        # Doğal dil açıklama üretici
-├── frontend/                   # Next.js 14 frontend
+│   │   └── rules.py                # Standart 13-kural sınıflandırma motoru (fallback)
+│   ├── ai_explainer/
+│   │   ├── explainer.py            # Doğal dil açıklama üretici
+│   │   └── report_generator.py     # Yapılandırılmış rapor üretici
+│   └── storage/
+│       └── db.py                   # SQLite kalıcı depolama (analysis_history)
+│
+├── frontend/                       # Next.js 14 frontend (TypeScript)
 │   ├── src/
 │   │   ├── app/
-│   │   │   ├── layout.tsx
-│   │   │   ├── page.tsx        # Ana sayfa
-│   │   │   └── globals.css
+│   │   │   ├── layout.tsx          # Root layout
+│   │   │   ├── page.tsx            # Ana sayfa — dosya yükleme, analiz, sonuç gösterimi
+│   │   │   └── globals.css         # Dark theme stiller
 │   │   ├── components/
-│   │   │   ├── LogUploader.tsx          # Drag & drop dosya yükleme
-│   │   │   ├── AnalysisResult.tsx       # Sonuç kartı
-│   │   │   ├── CallTimeline.tsx         # Görsel timeline
-│   │   │   └── ClassificationBadge.tsx  # Renkli durum badge
+│   │   │   ├── TxnResult.tsx       # txnId analiz sonuçları (flow grid, PN status,
+│   │   │   │                         # root cause, secondary issues, timeline)
+│   │   │   ├── CallTimeline.tsx    # Görsel timeline bileşeni
+│   │   │   ├── ClassificationBadge.tsx  # Renkli sınıflandırma badge'i
+│   │   │   ├── AnalysisResult.tsx  # Genel analiz sonuç kartı
+│   │   │   └── LogUploader.tsx     # Drag & drop dosya yükleme
 │   │   └── lib/
-│   │       └── api.ts          # Backend API client
-│   ├── package.json
-│   ├── next.config.js          # API proxy → localhost:8000
+│   │       └── api.ts              # Backend API client, TypeScript interface'ler
+│   ├── next.config.js              # API proxy → localhost:8000
 │   ├── tailwind.config.js
-│   └── tsconfig.json
-└── examples/                   # Örnek test logları
-    ├── sample_success_call.txt
-    ├── sample_race_condition.txt
-    ├── sample_ice_failure.txt
-    └── sample_gsm_conflict.txt
+│   └── package.json
+│
+├── data/                           # Gerçek BiP log dosyaları (gitignore'da)
+├── examples/                       # Örnek test logları
+└── .gitignore
 ```
 
 ---
 
-## ⚙️ Kurulum & Çalıştırma
+## Kurulum & Çalıştırma
 
 ### Gereksinimler
 
-| Araç | Min. Versiyon | Kontrol Komutu |
+| Araç | Min. Versiyon | Kontrol |
 |---|---|---|
 | Python | 3.13+ | `python3.13 --version` |
 | Node.js | 18+ | `node --version` |
 | npm | 9+ | `npm --version` |
 
-> macOS'ta yoksa: `brew install python@3.13 node`
-
 ---
 
-### 1️⃣ Virtual Environment (venv) Kurulumu
-
-Backend'in tüm Python bağımlılıkları izole bir venv içinde çalışır. **İlk kurulumda bir kez yapılır:**
+### 1. Backend Kurulumu
 
 ```bash
-# Proje kök dizinine git
 cd /Users/ali/Desktop/turkcell/NP_AI
 
-# venv oluştur (proje kök dizininde)
+# venv oluştur (ilk seferde)
 python3.13 -m venv venv
-
-# venv'i aktifleştir
-source venv/bin/activate
-
-# Bağımlılıkları yükle
-pip install --upgrade pip
-pip install -r backend/requirements.txt
-```
-
-Aktifken terminal'de `(venv)` prefix'i görünür. Çıkmak için: `deactivate`
-
----
-
-### 2️⃣ Backend (FastAPI) Çalıştırma
-
-Backend **port 8000**'de çalışır. Her çalıştırmada venv aktif olmalıdır:
-
-```bash
-# Proje kök dizinine git
-cd /Users/ali/Desktop/turkcell/NP_AI
 
 # venv aktifleştir
 source venv/bin/activate
 
-# backend'i başlat (hot-reload açık)
-cd backend
-uvicorn main:app --reload --port 8000
+# bağımlılıkları yükle
+pip install -r backend/requirements.txt
 ```
 
-Başarılı çıktı:
-```
-INFO:     Uvicorn running on http://127.0.0.1:8000
-INFO:     Application startup complete.
-```
+### 2. Frontend Kurulumu
 
-Test etmek için **ayrı bir terminal'de:**
-```bash
-curl http://localhost:8000/health
-# → {"status":"ok","service":"NP_AI VoIP Log Analyzer"}
-```
-
----
-
-### 3️⃣ Frontend (Next.js) Çalıştırma
-
-Frontend **port 3000**'de çalışır ve API isteklerini otomatik olarak backend'e proxy'ler.
-
-**İlk kurulumda bir kez:**
 ```bash
 cd /Users/ali/Desktop/turkcell/NP_AI/frontend
 npm install
 ```
 
-**Her çalıştırmada:**
-```bash
-cd /Users/ali/Desktop/turkcell/NP_AI/frontend
-npm run dev
-```
+### 3. Çalıştırma
 
-Başarılı çıktı:
-```
-▲ Next.js 14.2.15
-- Local:   http://localhost:3000
-✓ Ready
-```
-
----
-
-### 🚀 Hızlı Başlatma (Her İki Servis)
-
-**Terminal 1 — Backend:**
+**Terminal 1 — Backend (port 8000):**
 ```bash
 cd /Users/ali/Desktop/turkcell/NP_AI
 source venv/bin/activate
 cd backend && uvicorn main:app --reload --port 8000
 ```
 
-**Terminal 2 — Frontend:**
+**Terminal 2 — Frontend (port 3000):**
 ```bash
 cd /Users/ali/Desktop/turkcell/NP_AI/frontend
 npm run dev
@@ -183,154 +151,173 @@ npm run dev
 
 **Tarayıcı:** http://localhost:3000
 
----
+### Sağlık Kontrolü
 
-### ⛔ Sık Karşılaşılan Sorunlar
-
-| Sorun | Çözüm |
-|---|---|
-| `source: no such file or directory: venv/bin/activate` | Terminal'in cwd'si `backend/` klasöründe olmalı |
-| `ModuleNotFoundError` | venv aktifleştirilmemiş → `source venv/bin/activate` |
-| Frontend "Couldn't find pages" hatası | `cd frontend` yapıldığından emin olun |
-| `ECONNREFUSED` frontend'den | Backend çalışmıyor → önce backend'i başlatın |
-| `pydantic-core build error` | Python 3.14 desteklemiyor → `python3.13` kullanın |
+```bash
+curl http://localhost:8000/health
+# → {"status":"ok","service":"NP_AI VoIP Log Analyzer"}
+```
 
 ---
 
-## 🔌 API Endpoints
+## API Endpoints
 
 ### `GET /health`
+Servis sağlık kontrolü.
 
-Sağlık kontrolü.
+### `POST /api/analyze-case` (Ana endpoint)
+Birleşik analiz. txnId ve/veya zaman aralığı ile odaklanmış analiz yapar.
 
-```json
-{ "status": "ok", "service": "NP_AI VoIP Log Analyzer" }
+| Parametre | Zorunlu | Açıklama |
+|---|---|---|
+| `file` | Evet | Log dosyası (.txt, .log, .zip) — max 50MB |
+| `txn_id` | Hayır* | Transaction ID (ör: `mn7Tk-10`) |
+| `start_time` | Hayır* | Başlangıç zamanı (ör: `2024-06-15 14:20:00`) |
+| `end_time` | Hayır* | Bitiş zamanı |
+
+*En az bir filtre (txn_id veya zaman aralığı) gereklidir.
+
+```bash
+curl -F "file=@905317649510_ApplicationLogs.txt" \
+     "http://localhost:8000/api/analyze-case?txn_id=mn7Tk-10"
 ```
+
+**Yanıt:** classification, root_cause (TR), summary (TR), flow durumları, secondary issues, timeline, PN status.
 
 ### `POST /api/analyze`
+Tüm dosyayı analiz eder, bulunan tüm session'ları döner.
 
-Log dosyası yükleyerek analiz başlatır.
+### `POST /api/analyze-txn`
+Eski txnId endpoint'i (analyze-case kullanılması önerilir).
 
-- **Content-Type:** `multipart/form-data`
-- **Kabul edilen dosyalar:** `.txt`, `.log`, `.zip`
-- **Maksimum boyut:** 50 MB
+### `GET /api/history?limit=50`
+Son analiz geçmişini döner.
 
-```bash
-curl -F "file=@AndroidAppLogs.txt" http://localhost:8000/api/analyze
+### `GET /api/history/{id}`
+Belirli bir analiz sonucunun detayını döner.
+
+---
+
+## Analiz Pipeline
+
+### txnId Modu (Ana akış)
+
+```
+1. txnId içeren tüm log satırlarını bul
+2. Bu satırlardan callId / roomName / jid çıkar
+3. txnId zaman damgasından ±30s bağlam penceresi oluştur
+4. Pencere içinde txnId + callId + VoIP tag'leri ile ilgili satırları topla
+5. Parse → Event extraction (124 regex)
+6. PN tespiti (20+ pattern, doğrudan + event correlation)
+7. Flow status detection (PN → Token → XMPP → ICE → Media)
+8. Timeline oluştur (dedup + max 15 event öncelik sıralaması)
+9. Sınıflandırma (10 kademeli pipeline)
+10. Secondary issues tespit
+11. Türkçe root_cause + summary üret
 ```
 
-### `POST /api/analyze-text`
+### Genel Mod
 
-Ham log metni göndererek analiz yapar (test/debug için).
-
-```bash
-curl -X POST http://localhost:8000/api/analyze-text \
-  -H "Content-Type: application/json" \
-  -d '{"content": "...log text..."}'
+```
+Raw Log → Parser → Event Engine → Sessionizer → Timeline → Rule Engine → Explainer
 ```
 
 ---
 
-## 📊 Sınıflandırma Tablosu
+## Sınıflandırma Tablosu
 
-| Classification | Anlam | Severity |
+| Classification | Anlam | Seviye |
 |---|---|---|
-| `CALL_SUCCESS` | Çağrı başarıyla tamamlandı | ✅ Success |
-| `NORMAL_USER_TERMINATION` | Karşı taraf kapattı (hata değil) | ✅ Success |
-| `PN_FAILURE` | Push notification cihaza ulaşmadı | ❌ Critical |
-| `RACE_CONDITION` | PN geldi ama token hazır değildi | ⚠️ Warning |
-| `NETWORK_FAILURE` | XMPP bağlantısı kurulamadı/koptu | ❌ Critical |
-| `GSM_CONFLICT` | GSM araması VoIP'i engelledi | ⚠️ Warning |
-| `ICE_FAILURE` | Peer-to-peer medya yolu kurulamadı | ❌ Critical |
-| `TIMEOUT_FAILURE` | Kurulum başladı ama tamamlanamadı | ❌ Critical |
-| `UNKNOWN_FAILURE` | Yetersiz log verisi | ⚠️ Unknown |
+| `CALL_SUCCESS` | Çağrı başarıyla tamamlandı | ✅ Başarılı |
+| `NORMAL_USER_TERMINATION` | Karşı taraf kapattı | ✅ Başarılı |
+| `CLIENT_CRASH` | JS/Hermes motor çökmesi WebRTC'yi sonlandırdı | 🔴 Kritik |
+| `MEDIA_FAILURE` | Jingle timeout / ICE fail / medya kurulamadı | 🔴 Kritik |
+| `PN_FAILURE` | Push notification cihaza ulaşmadı | 🔴 Kritik |
+| `TOKEN_DELAY` | Token PN'de hazır değildi, sonra alındı | ⚠️ Uyarı |
+| `RACE_CONDITION` | PN geldi ama token hiç hazır olmadı | ⚠️ Uyarı |
+| `NETWORK_FAILURE` | XMPP bağlantısı kurulamadı/koptu | 🔴 Kritik |
+| `XMPP_FAILURE` | XMPP zaman aşımı / DNS hatası | 🔴 Kritik |
+| `ICE_FAILURE` | Peer-to-peer medya yolu kurulamadı | 🔴 Kritik |
+| `GSM_CONFLICT` | GSM araması VoIP'i engelledi | ⚠️ Uyarı |
+| `DTLS_FAILURE` | DTLS handshake başarısız | 🔴 Kritik |
+| `TIMEOUT_FAILURE` | Kurulum başladı ama tamamlanamadı | 🔴 Kritik |
+| `CALL_MISSED` | Çağrı çaldı ama cevaplanmadı | ℹ️ Bilgi |
+| `CALL_UNREACHABLE` | Hedef cihaz ulaşılamaz | 🔴 Kritik |
+| `UNKNOWN_FAILURE` | Yetersiz log verisi | ❓ Belirsiz |
 
 ---
 
-## 🔍 Analiz Pipeline
-
-Loglar şu aşamalardan geçer:
-
-```
-Raw Log → Parser → Event Engine → Sessionizer → Timeline → Rule Engine → AI Explainer
-```
-
-1. **Parser** — Platform algılama (Android/iOS), satır ayrıştırma
-2. **Event Engine** — 40+ regex pattern ile VoIP olayları çıkarma
-3. **Sessionizer** — Olayları call session'lara gruplama (call_id → room → time clustering)
-4. **Timeline** — Kronolojik sıralama, deduplicate, delta hesaplama
-5. **Rule Engine** — 10 öncelikli kural ile deterministik sınıflandırma
-6. **AI Explainer** — Sınıflandırma + timeline'dan doğal dil açıklama
-
----
-
-## 📤 Örnek Çıktı
+## Örnek txnId Analiz Çıktısı
 
 ```json
 {
-  "call_id": null,
-  "room_name": null,
-  "classification": "CALL_SUCCESS",
-  "root_cause": "Call completed successfully. Duration: 190.0s. Termination reason: other_party_left.",
-  "timeline": [
-    { "timestamp": "2024-06-15 14:20:01.123", "event_type": "PN_RECEIVED", "delta_ms": 0 },
-    { "timestamp": "2024-06-15 14:20:01.250", "event_type": "APP_WAKE", "delta_ms": 127 },
-    { "timestamp": "2024-06-15 14:20:02.800", "event_type": "XMPP_CONNECTED", "delta_ms": 1677 },
-    { "timestamp": "2024-06-15 14:20:07.200", "event_type": "ICE_CONNECTED", "delta_ms": 6077 },
-    { "timestamp": "2024-06-15 14:20:07.500", "event_type": "MEDIA_FLOWING", "delta_ms": 6377 },
-    { "timestamp": "2024-06-15 14:23:18.200", "event_type": "CALL_TERMINATED", "delta_ms": 197077 }
+  "success": true,
+  "mode": "txn",
+  "txn_id": "mn7Tk-10",
+  "pn_status": "RECEIVED",
+  "classification": "CLIENT_CRASH",
+  "root_cause": "PN başarıyla iletildi ve çağrı akışı başladı. P2P sinyalleşme sırasında Jingle IQ zaman aşımı oluştu. JavaScript motorunda ölümcül bir çökme (Hermes'te ReferenceError) WebRTC yığınını sonlandırdı. Çağrı devam edemedi. Bu bir istemci tarafı SDK hatasıdır.",
+  "summary": "[CLIENT_CRASH] PN alındı (doğrudan). Çağrı akışı başladı ancak ölümcül JS motor çökmesi WebRTC yığınını sonlandırdı.",
+  "secondary_issues": [
+    "Token senkronizasyon gecikmesi — PN geldiğinde token hazır değildi, sonra alındı",
+    "Jingle IQ zaman aşımı — P2P session-accept karşı tarafça zamanında onaylanmadı",
+    "ICE/çağrı kurulum süresi eşik değerini aştı",
+    "JavaScript motor çökmesi (Hermes/RCT)",
+    "Çağrı cevaplanmasına rağmen medya kurulamadı"
   ],
-  "explanation": "Push notification successfully reached the device. The application woke up from background state. XMPP signaling connection was established successfully. ICE negotiation succeeded. Media connection was successfully established. Call duration: 3 minutes 10 seconds. Call ended normally when the other party left the conversation. VERDICT: Call completed successfully with no issues detected.",
-  "platform": "android",
-  "call_duration_sec": 190.0,
-  "event_count": 18
+  "flow": {
+    "app_wake": true,
+    "token": "DELAYED_THEN_READY",
+    "xmpp": "CONNECTED",
+    "ice": "TIMEOUT",
+    "media": "NOT_ACTIVE",
+    "ringing": true,
+    "call_answered": true,
+    "jingle_timeout": true,
+    "js_crash": true
+  },
+  "total_events": 42,
+  "analysis_result": {
+    "timeline": [
+      { "event_type": "VOIP_PN_IOS", "delta_ms": 0 },
+      { "event_type": "TOKEN_MISSING", "delta_ms": 12 },
+      { "event_type": "XMPP_CONNECTED", "delta_ms": 1250 },
+      { "event_type": "CALL_ANSWERED", "delta_ms": 5400 },
+      { "event_type": "JS_CRASH", "delta_ms": 18200 }
+    ]
+  }
 }
 ```
 
 ---
 
-## ⚠️ Tasarım İlkeleri
+## Teknoloji Yığını
+
+| Katman | Teknoloji | Versiyon |
+|---|---|---|
+| Backend | Python, FastAPI, Pydantic 2, uvicorn | 3.13, 0.115, 2.9, 0.30 |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS | 14.2, 18.3, 5.4, 3.4 |
+| Veritabanı | SQLite3 | Built-in |
+| Proxy | Next.js rewrites | `/api/*` → `localhost:8000` |
+
+---
+
+## Tasarım İlkeleri
 
 - **Tahmin yok** — Sadece log kanıtına dayalı analiz
 - **Hallucination yok** — Olmayan event üretilmez
 - **Deterministik** — Aynı log her zaman aynı sonucu verir
-- **AI sadece açıklama için** — Teşhis tamamen kural tabanlı
-- **Genişletilebilir** — Yeni pattern/kural eklemek kolay
+- **Kural tabanlı** — Teşhis tamamen deterministik rule engine ile yapılır
+- **Türkçe çıktı** — Root cause ve summary Türkçe üretilir
+- **Genişletilebilir** — Yeni regex pattern / sınıflandırma kuralı eklemek kolay
 
 ---
 
-## 🧪 Test
+## Sık Karşılaşılan Sorunlar
 
-`examples/` klasöründeki 4 örnek log ile tüm ana senaryolar test edilebilir:
-
-```bash
-# Backend pipeline testi
-cd backend
-source venv/bin/activate
-python -c "
-import sys; sys.path.insert(0, '.')
-from parser.log_parser import parse_log_content
-from event_engine.engine import extract_events
-from sessionizer.sessionizer import sessionize
-from rule_engine.rules import classify
-import os
-for f in sorted(os.listdir('../examples')):
-    with open(f'../examples/{f}') as fh:
-        content = fh.read()
-    platform, lines = parse_log_content(content)
-    events = extract_events(lines)
-    sessions = sessionize(events, platform)
-    for s in sessions:
-        cls, cause = classify(s)
-        print(f'{f}: {cls.value}')
-"
-```
-
-Beklenen çıktı:
-
-```
-sample_gsm_conflict.txt: GSM_CONFLICT
-sample_ice_failure.txt: ICE_FAILURE
-sample_race_condition.txt: RACE_CONDITION
-sample_success_call.txt: CALL_SUCCESS
-```
+| Sorun | Çözüm |
+|---|---|
+| `ModuleNotFoundError` | venv aktif değil → `source venv/bin/activate` |
+| `ECONNREFUSED` frontend'den | Backend çalışmıyor → önce backend başlat |
+| `pydantic-core build error` | Python 3.14 desteklemiyor → `python3.13` kullan |
+| Port meşgul | `lsof -ti:8000 \| xargs kill -9` |
