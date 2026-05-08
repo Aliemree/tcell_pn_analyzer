@@ -219,7 +219,55 @@ Belirli bir analiz sonucunun detayını döner.
 ### Genel Mod
 
 ```
-Raw Log → Parser → Event Engine → Sessionizer → Timeline → Rule Engine → Explainer
+Raw Log → Parser → Event Engine → Sessionizer → Timeli┌─────────────────────────────────────────────────────┐
+│              VoIP ÇAĞRI AKIŞ DİYAGRAMI              │
+├─────────────────────────────────────────────────────┤
+│                                                     │
+│   Arayan Cihaz (Caller)                             │
+│        ↓                                            │
+│   Sunucu Çağrı İsteği (Backend Call Request)        │
+│        ↓                                            │
+│   Push Notification (FCM / APNs)                    │
+│        ↓                                            │
+│   Uygulama Uyanışı (App Wake / CallKit)             │
+│        ↓                                            │
+│   Token Kontrolü (Authentication)                   │
+│        ↓                                            │
+│   XMPP Sinyalleşme Bağlantısı                      │
+│        ↓                                            │
+│   RINGING / Çağrı Sinyali                           │
+│        ↓                                            │
+│   ICE / DTLS Müzakeresi (Peer-to-Peer Yol Bulma)   │
+│        ↓                                            │
+│   Medya Akışı (Ses / Görüntü)                      │
+│        ↓                                            │
+│   Çağrı Kuruldu (Call Established)                  │
+│                                                     │
+└─────────────────────────────────────────────────────┘┌─────────────────────────────────────────────────────────┐
+│            SİSTEM MİMARİSİ AKIŞ DİYAGRAMI              │
+├─────────────────────────────────────────────────────────┤
+│                                                         │
+│   Yüklenen Log Dosyası (.txt / .log / .zip)             │
+│        ↓                                                │
+│   Platform Algılama (Android / iOS)                     │
+│        ↓                                                │
+│   Log Parser (7 farklı format desteği)                  │
+│        ↓                                                │
+│   Event Extraction Engine (124 regex pattern)           │
+│        ↓                                                │
+│   txnId Bağlam Penceresi (±30 saniye)                   │
+│        ↓                                                │
+│   Flow Status Detection + Event Correlation             │
+│        ↓                                                │
+│   Rule-Based Classification Engine                      │
+│        ↓                                                │
+│   Kök Neden Açıklaması (Türkçe) + Timeline             │
+│        ↓                                                │
+│   Frontend Görselleştirme                               │
+│        ↓                                                │
+│   SQLite Kalıcı Depolama                                │
+│                                                         │
+└─────────────────────────────────────────────────────────┘ne → Rule Engine → Explainer
 ```
 
 ---

@@ -79,9 +79,15 @@ export default function Home() {
   return (
     <main className="max-w-5xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="text-center mb-10">
+      <div className="text-center mb-10 relative">
+        <a
+          href="/history"
+          className="absolute right-0 top-0 px-4 py-2 bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-sm text-gray-400 hover:border-blue-500/50 hover:text-blue-400 transition-colors"
+        >
+          📋 History
+        </a>
         <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent">
-          NP_AI
+          PN_AI
         </h1>
         <p className="text-gray-400 mt-2 text-lg">
           VoIP PN Case Analyzer — Push Notification · XMPP · WebRTC
