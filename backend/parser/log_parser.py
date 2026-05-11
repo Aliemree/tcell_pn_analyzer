@@ -12,32 +12,19 @@ from typing import Optional
 
 from parser.android_parser import ParsedLine, parse_android_log
 from parser.ios_parser import parse_ios_log
+from utils.platform_detector import detect_platform_detailed
 
 
-def detect_platform(content: str) -> str:
-    """Heuristic platform detection based on log content."""
-    android_signals = [
-        "Logcat", "AndroidRuntime", "ActivityManager",
-        "FirebaseMessaging", "GCM", "FCM",
-        "JitsiMeetSDK", "org.jitsi",
-        "D/", "I/", "W/", "E/",
-        "AndroidAppLogs",
-    ]
-    ios_signals = [
-        "CallKit", "PushKit", "VoIPPush",
-        "CXProvider", "PKPushRegistry",
-        "UIApplication", "AppDelegate",
-        ".swift", "NSLog",
-    ]
-
-    android_score = sum(1 for s in android_signals if s in content[:5000])
-    ios_score = sum(1 for s in ios_signals if s in content[:5000])
-
-    if android_score > ios_score:
-        return "android"
-    elif ios_score > android_score:
-        return "ios"
-    return "android"  # default
+def detect_platform(content: str, filename: Optional[str] = None) -> str:
+    """
+    Heuristic platform detection based on log content and optional filename.
+    Returns "android" or "ios" (string, backward compatible).
+    """
+    result = detect_platform_detailed(content, filename=filename)
+    # Map to simple string for backward compatibility
+    if result.platform.value in ("android", "ios"):
+        return result.platform.value
+    return "android"  # default fallback
 
 
 def extract_from_zip(data: bytes) -> list[tuple[str, str]]:

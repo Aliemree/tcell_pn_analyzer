@@ -4,11 +4,14 @@ import { useState } from "react";
 import LogUploader from "@/components/LogUploader";
 import AnalysisResultCard from "@/components/AnalysisResult";
 import TxnResult from "@/components/TxnResult";
+import UploadPreviewCard from "@/components/UploadPreviewCard";
 import {
   AnalysisResult,
   TxnAnalysisResponse,
   AnalyzeCaseResponse,
+  UploadPreviewResponse,
   analyzeCase,
+  previewUpload,
 } from "@/lib/api";
 
 export default function Home() {
@@ -20,11 +23,26 @@ export default function Home() {
   const [endTime, setEndTime] = useState("");
   const [txnId, setTxnId] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<UploadPreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
-  const handleFileSelect = (file: File) => {
+  const handleFileSelect = async (file: File) => {
     setPendingFile(file);
     setFileName(file.name);
     setError(null);
+    setCaseResult(null);
+    setPreview(null);
+
+    // Auto-preview
+    setPreviewLoading(true);
+    try {
+      const prev = await previewUpload(file);
+      setPreview(prev);
+    } catch {
+      // Preview failed silently — user can still analyze
+    } finally {
+      setPreviewLoading(false);
+    }
   };
 
   const handleAnalyze = async () => {
@@ -150,26 +168,50 @@ export default function Home() {
       </div>
 
       {/* File Uploader */}
-      <LogUploader onUpload={handleFileSelect} isLoading={loading} />
+      <LogUploader onUpload={handleFileSelect} isLoading={loading || previewLoading} />
 
-      {/* File selected indicator */}
-      {pendingFile && !loading && (
+      {/* Preview Loading */}
+      {previewLoading && (
+        <div className="mt-4 flex items-center gap-2 text-sm text-gray-400">
+          <svg className="animate-spin h-4 w-4 text-blue-400" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+          Dosya taranıyor...
+        </div>
+      )}
+
+      {/* Upload Preview Card */}
+      {preview && !previewLoading && (
+        <div className="mt-4">
+          <UploadPreviewCard
+            preview={preview}
+            onAnalyze={handleAnalyze}
+            isLoading={loading}
+          />
+        </div>
+      )}
+
+      {/* File selected but no preview */}
+      {pendingFile && !preview && !previewLoading && !loading && (
         <div className="mt-3 flex items-center gap-2 text-sm text-gray-400">
           <span className="text-green-400">✓</span>
           <span>File ready: <span className="text-gray-200 font-mono">{pendingFile.name}</span></span>
         </div>
       )}
 
-      {/* Analyze Button */}
-      <div className="mt-6 flex justify-center">
-        <button
-          onClick={handleAnalyze}
-          disabled={loading || !pendingFile}
-          className="px-8 py-3.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:from-gray-700 disabled:to-gray-700 text-white text-lg font-bold rounded-xl shadow-lg transition-all disabled:cursor-not-allowed"
-        >
-          {loading ? "Analyzing..." : "🔍 Analyze Case"}
-        </button>
-      </div>
+      {/* Analyze Button (fallback when no preview) */}
+      {pendingFile && !preview && !previewLoading && (
+        <div className="mt-6 flex justify-center">
+          <button
+            onClick={handleAnalyze}
+            disabled={loading || !pendingFile}
+            className="px-8 py-3.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:from-gray-700 disabled:to-gray-700 text-white text-lg font-bold rounded-xl shadow-lg transition-all disabled:cursor-not-allowed"
+          >
+            {loading ? "Analyzing..." : "🔍 Analyze Case"}
+          </button>
+        </div>
+      )}
 
       {/* Mode Indicator */}
       {caseResult && caseResult.success && (

@@ -33,14 +33,32 @@ export interface UploadResponse {
 }
 
 export interface TxnFlow {
+  pn_received?: boolean;
   app_wake: boolean;
+  token_ready?: boolean;
+  token_missing?: boolean;
+  token_delayed?: boolean;
   token: string;
+  xmpp_connected?: boolean;
+  xmpp_error?: boolean;
   xmpp: string;
+  ice_connected?: boolean;
+  ice_failed?: boolean;
+  ice_checking?: boolean;
+  ice_timeout?: boolean;
   ice: string;
+  media_active?: boolean;
   media: string;
   ringing: boolean;
+  call_answered?: boolean;
   call_terminated: boolean;
   call_missed: boolean;
+  conference_joined?: boolean;
+  call_initiate?: boolean;
+  jingle_timeout?: boolean;
+  js_crash?: boolean;
+  sdp_answer?: boolean;
+  sdp_offer?: boolean;
 }
 
 export interface TxnAnalysisResponse {
@@ -186,5 +204,68 @@ export async function getHistory(
 ): Promise<{ history: HistoryEntry[] }> {
   const res = await fetch(`${API_BASE}/history?limit=${limit}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── Upload Preview ─────────────────────────────────────────
+export interface FilePreviewInfo {
+  filename: string;
+  file_type: string;
+  size_bytes: number;
+  is_supported: boolean;
+  skip_reason?: string | null;
+  detected_platform?: string | null;
+  estimated_line_count: number;
+}
+
+export interface UploadPreviewResponse {
+  success: boolean;
+  uploaded_filename: string;
+  file_type: string;
+  is_zip: boolean;
+  total_files_detected: number;
+  supported_files_count: number;
+  ignored_files_count: number;
+  corrupted_files_count: number;
+  total_size_bytes: number;
+  estimated_line_count: number;
+  detected_platform?: string | null;
+  platform_confidence: number;
+  platform_details?: string | null;
+  min_timestamp?: string | null;
+  max_timestamp?: string | null;
+  detected_txn_ids_count: number;
+  detected_call_ids_count: number;
+  detected_room_names_count: number;
+  detected_jids_count: number;
+  pn_related_lines_count: number;
+  xmpp_related_lines_count: number;
+  ice_related_lines_count: number;
+  crash_related_lines_count: number;
+  network_related_lines_count: number;
+  call_related_lines_count: number;
+  possible_call_sessions_count: number;
+  parse_warnings: string[];
+  security_warnings: string[];
+  pii_detected: boolean;
+  files: FilePreviewInfo[];
+  error?: string | null;
+}
+
+export async function previewUpload(
+  file: File
+): Promise<UploadPreviewResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_BASE}/preview-upload`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+  }
+
   return res.json();
 }

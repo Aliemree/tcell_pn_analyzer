@@ -215,3 +215,70 @@ class HistoryEntry(BaseModel):
     call_id: Optional[str] = None
     event_count: int = 0
     summary: Optional[str] = None
+
+
+# ── Upload Preview ──────────────────────────────────────────
+class FilePreviewInfo(BaseModel):
+    """Info about a single file in a zip or standalone upload."""
+    filename: str
+    file_type: str  # "txt", "log", "unsupported"
+    size_bytes: int = 0
+    is_supported: bool = True
+    skip_reason: Optional[str] = None
+    detected_platform: Optional[str] = None
+    estimated_line_count: int = 0
+
+
+class UploadPreviewResponse(BaseModel):
+    """Response for the preview-upload endpoint."""
+    success: bool = True
+    uploaded_filename: str = ""
+    file_type: str = ""  # "txt", "log", "zip"
+    is_zip: bool = False
+
+    # File counts
+    total_files_detected: int = 1
+    supported_files_count: int = 1
+    ignored_files_count: int = 0
+    corrupted_files_count: int = 0
+
+    # Size & lines
+    total_size_bytes: int = 0
+    estimated_line_count: int = 0
+
+    # Platform
+    detected_platform: Optional[str] = None
+    platform_confidence: int = 0
+    platform_details: Optional[str] = None
+
+    # Time range
+    min_timestamp: Optional[str] = None
+    max_timestamp: Optional[str] = None
+
+    # Content counts
+    detected_txn_ids_count: int = 0
+    detected_call_ids_count: int = 0
+    detected_room_names_count: int = 0
+    detected_jids_count: int = 0
+
+    # Category line counts
+    pn_related_lines_count: int = 0
+    xmpp_related_lines_count: int = 0
+    ice_related_lines_count: int = 0
+    crash_related_lines_count: int = 0
+    network_related_lines_count: int = 0
+    call_related_lines_count: int = 0
+
+    # Estimates
+    possible_call_sessions_count: int = 0
+
+    # Warnings
+    parse_warnings: list[str] = []
+    security_warnings: list[str] = []
+    pii_detected: bool = False
+
+    # File details (for zip)
+    files: list[FilePreviewInfo] = []
+
+    # Error
+    error: Optional[str] = None

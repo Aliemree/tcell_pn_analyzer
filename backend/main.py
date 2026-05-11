@@ -20,8 +20,13 @@ sys.path.insert(0, os.path.dirname(__file__))
 from models.schemas import (
     AnalysisResult, AnalyzeCaseResponse, AnalyzeRequest, AnalyzeTxnRequest,
     Classification, EventType, HistoryEntry, TxnAnalysisResponse, UploadResponse,
+    UploadPreviewResponse, FilePreviewInfo,
 )
 from parser.log_parser import detect_platform, extract_from_zip, parse_log_content
+from utils.zip_handler import extract_zip_safe, get_supported_files
+from utils.file_utils import detect_file_type, is_null_or_corrupt, decode_content, estimate_line_count
+from utils.platform_detector import detect_platform_detailed
+from utils.preview_scanner import scan_content
 from event_engine.engine import extract_events
 from event_engine.time_filter import filter_events_by_time
 from sessionizer.sessionizer import sessionize
@@ -132,6 +137,146 @@ def _analyze_log(
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "NP_AI VoIP Log Analyzer"}
+
+
+# ── Preview Upload ──────────────────────────────────────────
+@app.post("/api/preview-upload", response_model=UploadPreviewResponse)
+async def preview_upload(file: UploadFile = File(...)):
+    """
+    Upload a file for preview scanning.
+    Returns file metadata, detected platform, content statistics,
+    and warnings — WITHOUT running full analysis.
+    """
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided")
+
+    filename = file.filename
+    filename_lower = filename.lower()
+    allowed_extensions = (".txt", ".log", ".zip")
+    if not any(filename_lower.endswith(ext) for ext in allowed_extensions):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type. Allowed: {', '.join(allowed_extensions)}"
+        )
+
+    raw_data = await file.read()
+    if len(raw_data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Maximum 50MB.")
+
+    file_type = detect_file_type(filename, raw_data)
+    is_zip = file_type == "zip"
+
+    response = UploadPreviewResponse(
+        uploaded_filename=filename,
+        file_type=file_type,
+        is_zip=is_zip,
+        total_size_bytes=len(raw_data),
+    )
+
+    try:
+        if is_zip:
+            extraction = extract_zip_safe(raw_data)
+            response.total_files_detected = extraction.total_files_in_zip
+            response.supported_files_count = extraction.supported_count
+            response.ignored_files_count = extraction.ignored_count
+            response.corrupted_files_count = extraction.corrupted_count
+            response.parse_warnings.extend(extraction.warnings)
+
+            # Scan each supported file
+            combined_lines = 0
+            all_platforms = []
+            for ef in extraction.files:
+                fi = FilePreviewInfo(
+                    filename=ef.filename,
+                    file_type="txt" if ef.is_supported else "unsupported",
+                    size_bytes=ef.size,
+                    is_supported=ef.is_supported,
+                    skip_reason=ef.skip_reason,
+                )
+                if ef.is_supported and ef.content:
+                    # Platform detection per file
+                    pdet = detect_platform_detailed(ef.content, filename=ef.filename)
+                    fi.detected_platform = pdet.platform.value
+                    fi.estimated_line_count = estimate_line_count(ef.content)
+                    combined_lines += fi.estimated_line_count
+                    all_platforms.append(pdet)
+
+                    # Scan content
+                    scan = scan_content(ef.content)
+                    response.detected_txn_ids_count += scan.txn_id_count
+                    response.detected_call_ids_count += scan.call_id_count
+                    response.detected_room_names_count += scan.room_name_count
+                    response.detected_jids_count += scan.jid_count
+                    response.pn_related_lines_count += scan.pn_lines
+                    response.xmpp_related_lines_count += scan.xmpp_lines
+                    response.ice_related_lines_count += scan.ice_lines
+                    response.crash_related_lines_count += scan.crash_lines
+                    response.network_related_lines_count += scan.network_lines
+                    response.call_related_lines_count += scan.call_lines
+                    response.possible_call_sessions_count += scan.estimated_sessions
+                    if scan.pii_detected:
+                        response.pii_detected = True
+                    # Timestamp range
+                    if scan.min_timestamp and (not response.min_timestamp or scan.min_timestamp < response.min_timestamp):
+                        response.min_timestamp = scan.min_timestamp
+                    if scan.max_timestamp and (not response.max_timestamp or scan.max_timestamp > response.max_timestamp):
+                        response.max_timestamp = scan.max_timestamp
+
+                response.files.append(fi)
+
+            response.estimated_line_count = combined_lines
+
+            # Aggregate platform
+            if all_platforms:
+                from collections import Counter
+                platform_counts = Counter(p.platform.value for p in all_platforms)
+                dominant = platform_counts.most_common(1)[0]
+                response.detected_platform = dominant[0]
+                response.platform_confidence = max(p.confidence for p in all_platforms)
+
+        else:
+            # Single file
+            if is_null_or_corrupt(raw_data):
+                response.success = False
+                response.corrupted_files_count = 1
+                response.supported_files_count = 0
+                response.error = (
+                    "Yüklediğiniz dosya okunamadı. Dosya bozuk veya boş veri içeriyor. "
+                    "Lütfen BiP uygulama loglarını dışa aktararak tekrar deneyin."
+                )
+                return response
+
+            content = decode_content(raw_data)
+            response.estimated_line_count = estimate_line_count(content)
+
+            # Platform
+            pdet = detect_platform_detailed(content, filename=filename)
+            response.detected_platform = pdet.platform.value
+            response.platform_confidence = pdet.confidence
+            response.platform_details = pdet.reason
+
+            # Scan
+            scan = scan_content(content)
+            response.detected_txn_ids_count = scan.txn_id_count
+            response.detected_call_ids_count = scan.call_id_count
+            response.detected_room_names_count = scan.room_name_count
+            response.detected_jids_count = scan.jid_count
+            response.pn_related_lines_count = scan.pn_lines
+            response.xmpp_related_lines_count = scan.xmpp_lines
+            response.ice_related_lines_count = scan.ice_lines
+            response.crash_related_lines_count = scan.crash_lines
+            response.network_related_lines_count = scan.network_lines
+            response.call_related_lines_count = scan.call_lines
+            response.possible_call_sessions_count = scan.estimated_sessions
+            response.pii_detected = scan.pii_detected
+            response.min_timestamp = scan.min_timestamp
+            response.max_timestamp = scan.max_timestamp
+
+    except Exception as e:
+        response.success = False
+        response.error = f"Preview başarısız: {str(e)}"
+
+    return response
 
 
 @app.post("/api/analyze", response_model=UploadResponse)
@@ -357,10 +502,24 @@ async def analyze_case(
     if len(raw_data) > 50 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large. Maximum 50MB.")
 
-    try:
-        content = raw_data.decode("utf-8")
-    except UnicodeDecodeError:
-        content = raw_data.decode("latin-1")
+    # Handle zip files
+    if filename.endswith(".zip"):
+        extraction = extract_zip_safe(raw_data)
+        supported = get_supported_files(extraction)
+        if not supported:
+            return AnalyzeCaseResponse(
+                success=False, mode="none",
+                error="ZIP dosyasında desteklenen log dosyası bulunamadı.",
+            )
+        # Combine all supported file contents
+        content = "\n".join(text for _, text in supported)
+    else:
+        if is_null_or_corrupt(raw_data):
+            return AnalyzeCaseResponse(
+                success=False, mode="none",
+                error="Dosya okunamadı. Dosya bozuk veya boş veri içeriyor.",
+            )
+        content = decode_content(raw_data)
 
     filters_applied = {
         "txn_id": txn_id,

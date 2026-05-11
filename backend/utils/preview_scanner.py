@@ -1,0 +1,190 @@
+"""
+Preview scanner — fast regex-based content scanning for upload preview.
+Does NOT do full parsing, only counts patterns for quick overview.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass
+class PreviewScanResult:
+    """Result of a fast content scan."""
+    # Identifiers
+    txn_id_count: int = 0
+    call_id_count: int = 0
+    room_name_count: int = 0
+    jid_count: int = 0
+
+    # Category line counts
+    pn_lines: int = 0
+    xmpp_lines: int = 0
+    ice_lines: int = 0
+    crash_lines: int = 0
+    network_lines: int = 0
+    call_lines: int = 0
+
+    # Time range
+    min_timestamp: Optional[str] = None
+    max_timestamp: Optional[str] = None
+
+    # Call session estimate
+    estimated_sessions: int = 0
+
+    # PII
+    pii_detected: bool = False
+    pii_types: list[str] = field(default_factory=list)
+
+    # Line count
+    total_lines: int = 0
+
+
+# ── Compiled Patterns ──────────────────────────────────────
+# Identifiers
+_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+(\S+)", re.IGNORECASE)
+_CALL_ID_RE = re.compile(
+    r"callId[\s=:]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    re.IGNORECASE,
+)
+_ROOM_RE = re.compile(r"roomName[\s=]+(\S+)", re.IGNORECASE)
+_JID_RE = re.compile(r"(905\d{9}@tims\.turkcell\.com\.tr)")
+
+# Category patterns (case-insensitive line scan)
+_PN_PATTERNS = re.compile(
+    r"FCM|VoIP\s*Push|pushRegistry|onMessageReceived|didReceiveIncomingPush|"
+    r"BipFcmListenerService|MISSED_CALL_PN|PN_RECEIVED|startFromVoipPN",
+    re.IGNORECASE,
+)
+_XMPP_PATTERNS = re.compile(
+    r"XMPP|xmppStream|XmppConnection|xmpp_connect|didAuthenticate|"
+    r"XMPPReconnect|xmppStreamDidConnect|XMPP_CONNECTED|XMPP_TIMEOUT",
+    re.IGNORECASE,
+)
+_ICE_PATTERNS = re.compile(
+    r"ICE\s+(?:checking|connected|failed|candidate|state)|"
+    r"DTLS|WebRTC|IceConnectionState|onIceConnectionChange|"
+    r"ICE_CONNECTED|ICE_FAILED|ONICECANDIDATERECEIVED",
+    re.IGNORECASE,
+)
+_CRASH_PATTERNS = re.compile(
+    r"crash|(?:unhandled\s+)?exception|fatal|ANR|SIGABRT|"
+    r"HermesInternal|JS_CRASH|Thread\s+\d+\s+Crashed",
+    re.IGNORECASE,
+)
+_NETWORK_PATTERNS = re.compile(
+    r"\bLTE\b|\b5G\b|\bWiFi\b|WiFi→|networkType|TRANSPORT_EMPTY|"
+    r"socket(?:DidDisconnect|_failure)|DNS|reachability|GSM_ACTIVE|"
+    r"NetworkInfo|currentRadioAccessTechnology",
+    re.IGNORECASE,
+)
+_CALL_PATTERNS = re.compile(
+    r"CALL_INITIATE|CALL_INCOMING|CALL_TERMINATED|CALL_ANSWERED|"
+    r"incomingCall|outgoingCall|endCall|CallKit|RINGING|"
+    r"ReportNewIncomingCall|CXAnswerCallAction|CALL_MISSED|CALL_UNREACHABLE",
+    re.IGNORECASE,
+)
+
+# Session boundary heuristic: count distinct callId + distinct initiate events
+_SESSION_MARKER = re.compile(
+    r"CALL_INITIATE|incomingCall|outgoingCall|startFromVoipPN|"
+    r"ConferenceP2PInitiate|CONFERENCE_WILL_JOIN",
+    re.IGNORECASE,
+)
+
+# PII patterns
+_PHONE_RE = re.compile(r"905\d{9}")
+_EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+_IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
+# Timestamp extraction
+_TS_ANDROID = re.compile(r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3})")
+_TS_IOS = re.compile(r"(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2}:\d{3})")
+
+
+def _normalize_ts(ts: str) -> str:
+    """Normalize timestamp for comparison."""
+    return ts.replace("/", "-").replace(":", ".", 1).rstrip()
+
+
+def scan_content(content: str) -> PreviewScanResult:
+    """
+    Fast scan of log content. Counts patterns without full parsing.
+    Designed to be fast on large files (100k+ lines).
+    """
+    result = PreviewScanResult()
+
+    # ── Identifier counts (unique) ──────────────────────
+    txn_ids = set(_TXN_RE.findall(content))
+    call_ids = set(_CALL_ID_RE.findall(content))
+    room_names = set(_ROOM_RE.findall(content))
+    jids = set(_JID_RE.findall(content))
+
+    result.txn_id_count = len(txn_ids)
+    result.call_id_count = len(call_ids)
+    result.room_name_count = len(room_names)
+    result.jid_count = len(jids)
+
+    # ── Line-by-line scan (sampled for large files) ─────
+    lines = content.split("\n")
+    result.total_lines = len(lines)
+
+    # For very large files, sample every Nth line for category counts
+    step = 1 if len(lines) < 50000 else max(1, len(lines) // 50000)
+
+    for i in range(0, len(lines), step):
+        line = lines[i]
+        if _PN_PATTERNS.search(line):
+            result.pn_lines += step
+        if _XMPP_PATTERNS.search(line):
+            result.xmpp_lines += step
+        if _ICE_PATTERNS.search(line):
+            result.ice_lines += step
+        if _CRASH_PATTERNS.search(line):
+            result.crash_lines += step
+        if _NETWORK_PATTERNS.search(line):
+            result.network_lines += step
+        if _CALL_PATTERNS.search(line):
+            result.call_lines += step
+
+    # ── Session estimate ────────────────────────────────
+    session_markers = _SESSION_MARKER.findall(content)
+    result.estimated_sessions = max(
+        len(call_ids),
+        len(session_markers),
+        1 if result.call_lines > 0 else 0,
+    )
+
+    # ── Timestamp range ─────────────────────────────────
+    # Check first and last 5000 chars
+    head = content[:5000]
+    tail = content[-5000:] if len(content) > 5000 else head
+
+    android_ts_head = _TS_ANDROID.findall(head)
+    ios_ts_head = _TS_IOS.findall(head)
+    android_ts_tail = _TS_ANDROID.findall(tail)
+    ios_ts_tail = _TS_IOS.findall(tail)
+
+    all_head_ts = android_ts_head + ios_ts_head
+    all_tail_ts = android_ts_tail + ios_ts_tail
+
+    if all_head_ts:
+        result.min_timestamp = all_head_ts[0]
+    if all_tail_ts:
+        result.max_timestamp = all_tail_ts[-1]
+
+    # ── PII detection ──────────────────────────────────
+    pii_sample = content[:20000]
+    if _PHONE_RE.search(pii_sample):
+        result.pii_detected = True
+        result.pii_types.append("phone")
+    if _EMAIL_RE.search(pii_sample):
+        result.pii_detected = True
+        result.pii_types.append("email")
+    if _IP_RE.search(pii_sample):
+        result.pii_detected = True
+        result.pii_types.append("ip")
+
+    return result
