@@ -28,9 +28,6 @@ from parser.log_parser import parse_log_content
 from event_engine.engine import extract_events
 from timeline.builder import build_timeline, get_call_duration
 from rule_engine.rules import classify
-from utils.enriched_event_builder import enrich_events
-from canonical.state_builder import build_canonical_state
-from canonical.state_classifier import classify_from_state
 
 # ── Config ──────────────────────────────────────────────────
 CONTEXT_SEC = 30  # ±30 seconds around txnId events
@@ -742,11 +739,6 @@ def analyze_by_txn(
     summary = _generate_summary(txn_id, flow, classification_val, root_cause, secondary_issues)
 
     # ── Step 10: Build compatible AnalysisResult ──
-    # Use canonical state for consistent status fields
-    enriched = enrich_events(session.events)
-    canonical_state = build_canonical_state(enriched, platform=platform)
-    canonical_result = classify_from_state(canonical_state)
-
     classification_map = {
         "PN_FAILURE": Classification.PN_FAILURE,
         "TOKEN_RACE_CONDITION": Classification.RACE_CONDITION,
@@ -774,13 +766,21 @@ def analyze_by_txn(
         platform=platform,
         call_duration_sec=duration,
         event_count=len(session.events),
-        pn_status=canonical_state.pn_state.value,
-        token_status=canonical_state.token_state.value,
-        xmpp_status=canonical_state.xmpp_state.value,
-        ice_status=canonical_state.ice_state.value,
-        final_state=canonical_state.termination_state.value,
+        pn_status=pn_status,
+        token_status="DELAYED_THEN_READY" if flow["token_delayed"] else (
+            "MISSING" if flow["token_missing"] and not flow["token_ready"] else (
+                "READY" if flow["token_ready"] else "UNKNOWN"
+            )
+        ),
+        xmpp_status="CONNECTED" if flow["xmpp_connected"] else (
+            "FAILED" if flow["xmpp_error"] else "UNKNOWN"
+        ),
+        ice_status="CONNECTED" if flow["ice_connected"] else (
+            "FAILED" if flow["ice_failed"] else "UNKNOWN"
+        ),
+        final_state=classification_val,
         structured_report=None,
-        secondary_issues=secondary_issues or canonical_result.secondary_issues,
+        secondary_issues=secondary_issues,
     )
 
     return {
