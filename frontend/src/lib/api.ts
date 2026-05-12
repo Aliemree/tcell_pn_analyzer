@@ -216,6 +216,9 @@ export interface FilePreviewInfo {
   skip_reason?: string | null;
   detected_platform?: string | null;
   estimated_line_count: number;
+  detected_txn_ids: string[];
+  detected_call_ids: string[];
+  detected_room_names: string[];
 }
 
 export interface UploadPreviewResponse {
@@ -237,6 +240,8 @@ export interface UploadPreviewResponse {
   detected_call_ids_count: number;
   detected_room_names_count: number;
   detected_jids_count: number;
+  detected_txn_ids: string[];
+  detected_call_ids: string[];
   pn_related_lines_count: number;
   xmpp_related_lines_count: number;
   ice_related_lines_count: number;
@@ -267,4 +272,28 @@ export async function previewUpload(
   }
 
   return res.json();
+}
+
+// ── Export ──────────────────────────────────────────────────
+export async function exportResults(
+  results: AnalysisResult[],
+  format: "csv" | "json" = "csv"
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/export`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ results, format }),
+  });
+
+  if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`);
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `analysis_results.${format}`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }

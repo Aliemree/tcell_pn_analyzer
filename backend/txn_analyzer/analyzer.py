@@ -28,6 +28,9 @@ from parser.log_parser import parse_log_content
 from event_engine.engine import extract_events
 from timeline.builder import build_timeline, get_call_duration
 from rule_engine.rules import classify
+from utils.enriched_event_builder import enrich_events
+from canonical.state_builder import build_canonical_state
+from canonical.state_classifier import classify_from_state
 
 # ── Config ──────────────────────────────────────────────────
 CONTEXT_SEC = 30  # ±30 seconds around txnId events
@@ -414,13 +417,33 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
             "Uygulama sinyal sunucusuna zamanında kimlik doğrulayamadı."
         )
 
-    # ═══ 6. XMPP FAILURE ═══
+    # ═══ 6. XMPP FAILURE (explicit error) ═══
     if flow["xmpp_error"] and not flow["xmpp_connected"]:
         return "NETWORK_ISSUE", (
             "PN alındı ancak XMPP sinyalleşme bağlantısı başarısız oldu. "
             "Soket zaman aşımı veya DNS çözümleme hatası. "
             "Cihaz sinyal sunucusuna ulaşamadı."
         )
+
+    # ═══ 6b. XMPP CONNECTING BUT NEVER COMPLETED (silent stall) ═══
+    # PN received, app up, token ready, XMPP was attempted but neither
+    # connected nor produced an explicit error — silent network timeout.
+    if (
+        not flow["xmpp_connected"]
+        and not flow["xmpp_error"]
+        and flow["app_wake"]
+        and flow["token_ready"]
+    ):
+        xmpp_attempted = any(
+            ev.event_type == EventType.XMPP_CONNECTING for ev in session.events
+        )
+        if xmpp_attempted:
+            return "NETWORK_ISSUE", (
+                "PN alındı. Uygulama uyandı ve token hazır oldu. "
+                "XMPP bağlantısı başlatıldı ancak tamamlanamadı — ağ gecikmesi, "
+                "sessiz zaman aşımı veya sinyal sunucusuna erişim sorunu. "
+                "Çağrı sinyalleşmesi başlamadan durdu."
+            )
 
     # ═══ 7. CALL MISSED (rang but not answered) ═══
     if flow["call_missed"] or (flow["ringing"] and not flow["call_answered"] and not flow["media_active"] and flow["call_terminated"]):
@@ -699,6 +722,14 @@ def analyze_by_txn(
 
     # ── Step 9: Flow detection + classification ──
     flow = _detect_flow_status(session.events)
+
+    # CRITICAL: Sync flow["pn_received"] with the independently-detected pn_status.
+    # _find_pn_timestamp() does raw-text matching; event extraction can miss the PN
+    # event if the specific log format wasn't recognized by the event engine.
+    # Raw-text match is more reliable for PN detection — trust it over event absence.
+    if pn_status in ("RECEIVED", "INFERRED"):
+        flow["pn_received"] = True
+
     classification_val, root_cause = _classify_txn(flow, session)
     duration = get_call_duration(session)
 
@@ -711,6 +742,11 @@ def analyze_by_txn(
     summary = _generate_summary(txn_id, flow, classification_val, root_cause, secondary_issues)
 
     # ── Step 10: Build compatible AnalysisResult ──
+    # Use canonical state for consistent status fields
+    enriched = enrich_events(session.events)
+    canonical_state = build_canonical_state(enriched, platform=platform)
+    canonical_result = classify_from_state(canonical_state)
+
     classification_map = {
         "PN_FAILURE": Classification.PN_FAILURE,
         "TOKEN_RACE_CONDITION": Classification.RACE_CONDITION,
@@ -738,21 +774,13 @@ def analyze_by_txn(
         platform=platform,
         call_duration_sec=duration,
         event_count=len(session.events),
-        pn_status=pn_status,
-        token_status="DELAYED_THEN_READY" if flow["token_delayed"] else (
-            "MISSING" if flow["token_missing"] and not flow["token_ready"] else (
-                "READY" if flow["token_ready"] else "UNKNOWN"
-            )
-        ),
-        xmpp_status="CONNECTED" if flow["xmpp_connected"] else (
-            "FAILED" if flow["xmpp_error"] else "UNKNOWN"
-        ),
-        ice_status="CONNECTED" if flow["ice_connected"] else (
-            "FAILED" if flow["ice_failed"] else "UNKNOWN"
-        ),
-        final_state=classification_val,
+        pn_status=canonical_state.pn_state.value,
+        token_status=canonical_state.token_state.value,
+        xmpp_status=canonical_state.xmpp_state.value,
+        ice_status=canonical_state.ice_state.value,
+        final_state=canonical_state.termination_state.value,
         structured_report=None,
-        secondary_issues=secondary_issues,
+        secondary_issues=secondary_issues or canonical_result.secondary_issues,
     )
 
     return {

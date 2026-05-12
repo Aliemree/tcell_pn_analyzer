@@ -19,6 +19,11 @@ class PreviewScanResult:
     room_name_count: int = 0
     jid_count: int = 0
 
+    # Actual identifier values (capped at 20 each for preview)
+    txn_ids: list[str] = field(default_factory=list)
+    call_ids_list: list[str] = field(default_factory=list)
+    room_names_list: list[str] = field(default_factory=list)
+
     # Category line counts
     pn_lines: int = 0
     xmpp_lines: int = 0
@@ -44,14 +49,26 @@ class PreviewScanResult:
 
 # ── Compiled Patterns ──────────────────────────────────────
 # Identifiers — only match real txnId values (skip txnId:{} and txnId=,)
-_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+([A-Za-z0-9][A-Za-z0-9_\-]{2,25})", re.IGNORECASE)
+_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+([A-Za-z0-9][A-Za-z0-9_\-]{4,25})", re.IGNORECASE)
 # iOS VoIP txnId in JSON: "t": 0iN37-149 (within VCIT/VCU messages)
-_IOS_TXN_RE = re.compile(r'"m":\s*(?:VCIT|VCU).*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{2,25})', re.IGNORECASE)
+_IOS_TXN_RE = re.compile(r'"m":\s*(?:VCIT|VCU).*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{4,25})', re.IGNORECASE)
+
+# Lines containing these keywords are NOT VoIP txnIds — skip them
+_TXN_EXCLUDE_RE = re.compile(
+    r"Discovery:\s*Send\s*Request|"
+    r"HTTP/|GET\s+/|POST\s+/|PUT\s+/|DELETE\s+/|"
+    r"msgType:\s*T\b|"
+    r"msgType:\s*M\b",
+    re.IGNORECASE,
+)
 _CALL_ID_RE = re.compile(
     r"callId[\s=:]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     re.IGNORECASE,
 )
-_ROOM_RE = re.compile(r"roomName[\s=:]+\s*([A-Za-z0-9_\-]+(?:_call)?)", re.IGNORECASE)
+_ROOM_RE = re.compile(
+    r'(?:bipR|r)oomName[\s"=:]+\s*"?(?:905\d{9})?([A-Za-z0-9_\-]+_call)\b',
+    re.IGNORECASE,
+)
 _JID_RE = re.compile(r"(905\d{9}@tims\.turkcell\.com\.tr)")
 
 # Category patterns (case-insensitive line scan)
@@ -120,25 +137,40 @@ def scan_content(content: str) -> PreviewScanResult:
     result = PreviewScanResult()
 
     # ── Identifier counts (unique) ──────────────────────
-    txn_ids = set(_TXN_RE.findall(content)) | set(_IOS_TXN_RE.findall(content))
+    txn_ids: set[str] = set()
     call_ids = set(_CALL_ID_RE.findall(content))
-    room_names = set(r.rstrip(",") for r in _ROOM_RE.findall(content) if len(r.rstrip(",")) > 3)
+    room_names: set[str] = set()
     jids = set(_JID_RE.findall(content))
 
-    result.txn_id_count = len(txn_ids)
-    result.call_id_count = len(call_ids)
-    result.room_name_count = len(room_names)
-    result.jid_count = len(jids)
-
-    # ── Line-by-line scan (sampled for large files) ─────
+    # ── Line-by-line scan ──────────────────────────────
     lines = content.split("\n")
     result.total_lines = len(lines)
 
-    # For very large files, sample every Nth line for category counts
+    # Category counts use sampling on large files (fast approximation).
+    # TxnID extraction ALWAYS scans every line — accuracy matters more.
     step = 1 if len(lines) < 50000 else max(1, len(lines) // 50000)
 
-    for i in range(0, len(lines), step):
-        line = lines[i]
+    for i, line in enumerate(lines):
+        # ── TxnID: always scan every line, never sampled ──
+        if not _TXN_EXCLUDE_RE.search(line):
+            m = _TXN_RE.search(line)
+            if m:
+                txn_ids.add(m.group(1))
+            m2 = _IOS_TXN_RE.search(line)
+            if m2:
+                txn_ids.add(m2.group(1))
+
+        # ── Category counts & room names: sampled ─────────
+        if i % step != 0:
+            continue
+
+        # RoomName: collect per line for dedup
+        rm = _ROOM_RE.search(line)
+        if rm:
+            val = rm.group(1).rstrip(",")
+            if len(val) > 3:
+                room_names.add(val)
+
         if _PN_PATTERNS.search(line):
             result.pn_lines += step
         if _XMPP_PATTERNS.search(line):
@@ -151,6 +183,18 @@ def scan_content(content: str) -> PreviewScanResult:
             result.network_lines += step
         if _CALL_PATTERNS.search(line):
             result.call_lines += step
+
+    # ── Identifier counts (finalize) ──────────────────────
+    result.txn_id_count = len(txn_ids)
+    result.call_id_count = len(call_ids)
+    result.room_name_count = len(room_names)
+    result.jid_count = len(jids)
+
+    # Store actual values (capped) for UI display
+    # Sort so that shorter, cleaner IDs (likely VoIP call TxnIDs) come first
+    result.txn_ids = sorted(txn_ids, key=lambda x: (len(x), x))[:20]
+    result.call_ids_list = sorted(call_ids)[:20]
+    result.room_names_list = sorted(room_names)[:20]
 
     # ── Session estimate ────────────────────────────────
     session_markers = _SESSION_MARKER.findall(content)

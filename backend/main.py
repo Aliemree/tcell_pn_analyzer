@@ -12,7 +12,7 @@ from typing import Optional
 
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 # Add backend directory to path
 sys.path.insert(0, os.path.dirname(__file__))
@@ -265,6 +265,19 @@ async def preview_upload(file: UploadFile = File(...)):
                     if scan.max_timestamp and (not response.max_timestamp or scan.max_timestamp > response.max_timestamp):
                         response.max_timestamp = scan.max_timestamp
 
+                    # Persist actual identifier values into FilePreviewInfo
+                    fi.detected_txn_ids = scan.txn_ids
+                    fi.detected_call_ids = scan.call_ids_list
+                    fi.detected_room_names = scan.room_names_list
+
+                    # Accumulate unique txnIds for top-level response (capped at 50)
+                    for tid in scan.txn_ids:
+                        if tid not in response.detected_txn_ids:
+                            response.detected_txn_ids.append(tid)
+                    for cid in scan.call_ids_list:
+                        if cid not in response.detected_call_ids:
+                            response.detected_call_ids.append(cid)
+
                 response.files.append(fi)
 
             response.estimated_line_count = combined_lines
@@ -312,6 +325,8 @@ async def preview_upload(file: UploadFile = File(...)):
             response.pii_detected = scan.pii_detected
             response.min_timestamp = scan.min_timestamp
             response.max_timestamp = scan.max_timestamp
+            response.detected_txn_ids = scan.txn_ids
+            response.detected_call_ids = scan.call_ids_list
 
     except Exception as e:
         response.success = False
@@ -685,3 +700,64 @@ async def history_detail(row_id: int):
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
     return row
+
+
+# ── Export ──────────────────────────────────────────────────
+import csv
+import io
+import json as _json
+from pydantic import BaseModel as _BaseModel
+
+class ExportRequest(_BaseModel):
+    results: list[dict]
+    format: str = "csv"  # csv | json
+
+
+@app.post("/api/export")
+async def export_results(req: ExportRequest):
+    """Export analysis results as CSV or JSON file."""
+    if not req.results:
+        raise HTTPException(status_code=400, detail="No results to export")
+
+    if req.format == "json":
+        content = _json.dumps(req.results, ensure_ascii=False, indent=2)
+        return StreamingResponse(
+            io.BytesIO(content.encode("utf-8")),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=analysis_results.json"},
+        )
+
+    # CSV export
+    csv_fields = [
+        "session", "platform", "classification", "root_cause",
+        "pn_status", "token_status", "xmpp_status", "ice_status",
+        "final_state", "call_duration_sec", "event_count", "secondary_issues",
+    ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=csv_fields, extrasaction="ignore")
+    writer.writeheader()
+    for i, r in enumerate(req.results):
+        row = {
+            "session": i + 1,
+            "platform": r.get("platform", ""),
+            "classification": r.get("classification", ""),
+            "root_cause": r.get("root_cause", ""),
+            "pn_status": r.get("pn_status", ""),
+            "token_status": r.get("token_status", ""),
+            "xmpp_status": r.get("xmpp_status", ""),
+            "ice_status": r.get("ice_status", ""),
+            "final_state": r.get("final_state", ""),
+            "call_duration_sec": r.get("call_duration_sec", ""),
+            "event_count": r.get("event_count", ""),
+            "secondary_issues": "; ".join(r.get("secondary_issues", [])),
+        }
+        writer.writerow(row)
+
+    csv_bytes = buf.getvalue().encode("utf-8-sig")  # BOM for Excel compat
+    return StreamingResponse(
+        io.BytesIO(csv_bytes),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=analysis_results.csv"},
+    )
+
+

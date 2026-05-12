@@ -387,6 +387,10 @@ class FilePreviewInfo(BaseModel):
     skip_reason: Optional[str] = None
     detected_platform: Optional[str] = None
     estimated_line_count: int = 0
+    # Actual detected values for UI
+    detected_txn_ids: list[str] = []
+    detected_call_ids: list[str] = []
+    detected_room_names: list[str] = []
 
 
 class UploadPreviewResponse(BaseModel):
@@ -419,6 +423,9 @@ class UploadPreviewResponse(BaseModel):
     detected_call_ids_count: int = 0
     detected_room_names_count: int = 0
     detected_jids_count: int = 0
+    # Actual detected values (for single file or combined)
+    detected_txn_ids: list[str] = []
+    detected_call_ids: list[str] = []
 
     # Category line counts
     pn_related_lines_count: int = 0
@@ -440,4 +447,31 @@ class UploadPreviewResponse(BaseModel):
     files: list[FilePreviewInfo] = []
 
     # Error
+    error: Optional[str] = None
+
+
+# ── Critical Case Models (Task 9) ───────────────────────────
+
+class CriticalCase(BaseModel):
+    """A single detected critical issue in a session."""
+    case_id: str = Field(default_factory=lambda: str(_uuid.uuid4())[:8])
+    classification: str
+    severity: str          # critical / high / medium
+    confidence: float = 1.0
+    timestamp: Optional[str] = None
+    source_file: Optional[str] = None
+    identifiers: Optional[RelatedIdentifiers] = None
+    short_summary: str
+    evidence_count: int = 0
+    issue_codes: list[str] = []
+
+
+class CriticalScanResponse(BaseModel):
+    """Response for /api/scan-critical."""
+    success: bool
+    total_sessions: int = 0
+    critical_sessions: int = 0
+    grouped_by_classification: dict = {}
+    top_issues: list[str] = []
+    critical_cases: list[CriticalCase] = []
     error: Optional[str] = None

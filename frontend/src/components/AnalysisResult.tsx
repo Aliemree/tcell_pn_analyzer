@@ -127,6 +127,23 @@ export default function AnalysisResultCard({
                 <p className="text-gray-200">{result.root_cause}</p>
               </div>
 
+              {/* Secondary Issues */}
+              {result.secondary_issues && result.secondary_issues.length > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
+                  <h4 className="text-sm font-semibold text-amber-400 uppercase tracking-wider mb-2">
+                    Secondary Issues ({result.secondary_issues.length})
+                  </h4>
+                  <ul className="space-y-1">
+                    {result.secondary_issues.map((issue, i) => (
+                      <li key={i} className="text-sm text-gray-200 flex items-start gap-2">
+                        <span className="text-amber-400 mt-0.5">⚠</span>
+                        <span>{issue}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Timeline */}
               <div>
                 <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">
@@ -160,19 +177,24 @@ export default function AnalysisResultCard({
 }
 
 function StatusCell({ label, value }: { label: string; value: string | null }) {
-  const v = (value || "Unknown").toLowerCase();
-  const isGood = ["received", "ready", "connected", "success", "completed"].includes(v);
-  const isBad = ["not received", "missing", "failed"].includes(v);
+  const v = (value || "Unknown").toLowerCase().replace(/_/g, " ");
+  const isGood = ["received", "ready", "connected", "success", "completed", "established", "stable", "no crash", "inferred"].some(g => v.includes(g));
+  const isWarn = ["delayed", "checking", "reconnecting", "changed", "not started", "timeout"].some(w => v.includes(w));
+  const isBad = ["not received", "not found", "missing", "failed", "crash detected", "disconnected", "socket failure", "dns failure"].some(b => v.includes(b));
   const color = isGood
     ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
     : isBad
     ? "text-red-400 border-red-500/30 bg-red-500/10"
+    : isWarn
+    ? "text-amber-400 border-amber-500/30 bg-amber-500/10"
     : "text-gray-400 border-gray-600 bg-gray-500/10";
+
+  const displayValue = value ? value.replace(/_/g, " ") : "—";
 
   return (
     <div className={`rounded-lg border px-3 py-2 text-center ${color}`}>
       <div className="text-xs uppercase tracking-wider opacity-70">{label}</div>
-      <div className="text-sm font-semibold mt-0.5">{value || "—"}</div>
+      <div className="text-sm font-semibold mt-0.5">{displayValue}</div>
     </div>
   );
 }
