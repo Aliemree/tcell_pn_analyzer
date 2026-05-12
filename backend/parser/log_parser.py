@@ -53,7 +53,7 @@ def extract_from_zip(data: bytes) -> list[tuple[str, str]]:
     return results
 
 
-def parse_log_content(content: str, platform: Optional[str] = None) -> tuple[str, list[ParsedLine]]:
+def parse_log_content(content: str, platform: Optional[str] = None, source_file: str = "") -> tuple[str, list[ParsedLine]]:
     """
     Parse raw log content.
     Returns (detected_platform, parsed_lines).
@@ -64,16 +64,16 @@ def parse_log_content(content: str, platform: Optional[str] = None) -> tuple[str
         platform = detect_platform(content)
 
     if platform == "ios":
-        parsed = parse_ios_log(content)
+        parsed = parse_ios_log(content, source_file=source_file)
         # Check quality: if most lines have empty timestamps, try android parser
         # (BiP iOS logs use YYYY/MM/DD HH:mm:ss:SSS format handled by android parser)
         if parsed:
             empty_ts_count = sum(1 for p in parsed if not p.timestamp)
             if empty_ts_count > len(parsed) * 0.5:
-                android_parsed = parse_android_log(content)
+                android_parsed = parse_android_log(content, source_file=source_file)
                 android_empty = sum(1 for p in android_parsed if not p.timestamp)
                 if android_empty < empty_ts_count:
                     return platform, android_parsed
         return platform, parsed
     else:
-        return platform, parse_android_log(content)
+        return platform, parse_android_log(content, source_file=source_file)

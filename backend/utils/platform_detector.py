@@ -21,7 +21,6 @@ class Platform(str, Enum):
 @dataclass
 class PlatformDetectionResult:
     platform: Platform
-    confidence: int  # 0-100
     matched_indicators: list[str] = field(default_factory=list)
     reason: str = ""
 
@@ -76,7 +75,7 @@ def detect_platform_detailed(
     filename: Optional[str] = None,
 ) -> PlatformDetectionResult:
     """
-    Detailed platform detection with confidence scoring.
+    Detailed platform detection.
 
     Uses filename (strongest signal), content indicators, and timestamp format
     to determine Android vs iOS.
@@ -129,7 +128,6 @@ def detect_platform_detailed(
     if total == 0:
         return PlatformDetectionResult(
             platform=Platform.UNKNOWN,
-            confidence=0,
             matched_indicators=matched,
             reason="Hiçbir platform göstergesi bulunamadı.",
         )
@@ -140,31 +138,25 @@ def detect_platform_detailed(
         if ratio > 0.6:  # Both scores are close
             return PlatformDetectionResult(
                 platform=Platform.MIXED,
-                confidence=int(50 + (1 - ratio) * 30),
                 matched_indicators=matched,
                 reason=f"Karışık sinyaller: Android={android_score}, iOS={ios_score}",
             )
 
     if android_score > ios_score:
-        confidence = min(100, int((android_score / total) * 100))
         return PlatformDetectionResult(
             platform=Platform.ANDROID,
-            confidence=confidence,
             matched_indicators=matched,
             reason=f"Android sinyalleri baskın (skor: {android_score} vs {ios_score})",
         )
     elif ios_score > android_score:
-        confidence = min(100, int((ios_score / total) * 100))
         return PlatformDetectionResult(
             platform=Platform.IOS,
-            confidence=confidence,
             matched_indicators=matched,
             reason=f"iOS sinyalleri baskın (skor: {ios_score} vs {android_score})",
         )
     else:
         return PlatformDetectionResult(
             platform=Platform.UNKNOWN,
-            confidence=50,
             matched_indicators=matched,
             reason=f"Eşit sinyaller: Android={android_score}, iOS={ios_score}",
         )

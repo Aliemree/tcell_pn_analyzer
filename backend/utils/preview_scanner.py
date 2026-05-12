@@ -43,13 +43,15 @@ class PreviewScanResult:
 
 
 # ── Compiled Patterns ──────────────────────────────────────
-# Identifiers
-_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+(\S+)", re.IGNORECASE)
+# Identifiers — only match real txnId values (skip txnId:{} and txnId=,)
+_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+([A-Za-z0-9][A-Za-z0-9_\-]{2,25})", re.IGNORECASE)
+# iOS VoIP txnId in JSON: "t": 0iN37-149 (within VCIT/VCU messages)
+_IOS_TXN_RE = re.compile(r'"m":\s*(?:VCIT|VCU).*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{2,25})', re.IGNORECASE)
 _CALL_ID_RE = re.compile(
     r"callId[\s=:]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     re.IGNORECASE,
 )
-_ROOM_RE = re.compile(r"roomName[\s=]+(\S+)", re.IGNORECASE)
+_ROOM_RE = re.compile(r"roomName[\s=:]+\s*([A-Za-z0-9_\-]+(?:_call)?)", re.IGNORECASE)
 _JID_RE = re.compile(r"(905\d{9}@tims\.turkcell\.com\.tr)")
 
 # Category patterns (case-insensitive line scan)
@@ -70,8 +72,9 @@ _ICE_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 _CRASH_PATTERNS = re.compile(
-    r"crash|(?:unhandled\s+)?exception|fatal|ANR|SIGABRT|"
-    r"HermesInternal|JS_CRASH|Thread\s+\d+\s+Crashed",
+    r"ReferenceError|TypeError.*undefined.*hermes|"
+    r"FATAL\s+ERROR.*RCTFatal|Unhandled\s+JS\s+Exception|"
+    r"SIGABRT|EXC_BAD_ACCESS|JS_CRASH|Thread\s+\d+\s+Crashed",
     re.IGNORECASE,
 )
 _NETWORK_PATTERNS = re.compile(
@@ -87,10 +90,10 @@ _CALL_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-# Session boundary heuristic: count distinct callId + distinct initiate events
+# Session boundary heuristic: use unique VoIP entry-point markers only
 _SESSION_MARKER = re.compile(
-    r"CALL_INITIATE|incomingCall|outgoingCall|startFromVoipPN|"
-    r"ConferenceP2PInitiate|CONFERENCE_WILL_JOIN",
+    r"incoming\s+call\s+voip\s+pn|VoIP\s+Push\s+Received|"
+    r"new\s+call\s+added\s+to\s+queue",
     re.IGNORECASE,
 )
 
@@ -117,9 +120,9 @@ def scan_content(content: str) -> PreviewScanResult:
     result = PreviewScanResult()
 
     # ── Identifier counts (unique) ──────────────────────
-    txn_ids = set(_TXN_RE.findall(content))
+    txn_ids = set(_TXN_RE.findall(content)) | set(_IOS_TXN_RE.findall(content))
     call_ids = set(_CALL_ID_RE.findall(content))
-    room_names = set(_ROOM_RE.findall(content))
+    room_names = set(r.rstrip(",") for r in _ROOM_RE.findall(content) if len(r.rstrip(",")) > 3)
     jids = set(_JID_RE.findall(content))
 
     result.txn_id_count = len(txn_ids)

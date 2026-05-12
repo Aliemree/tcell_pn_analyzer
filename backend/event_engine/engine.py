@@ -16,6 +16,56 @@ from models.schemas import EventType, LogEvent
 from parser.android_parser import ParsedLine
 
 
+# ── Event Category Mapping ───────────────────────────────────
+# Derived from EventType — used to group events logically.
+
+EVENT_CATEGORY_MAP: dict[EventType, str] = {
+    EventType.PN_RECEIVED: "PN",
+    EventType.VOIP_PN: "PN",
+    EventType.VOIP_PN_IOS: "PN",
+    EventType.MISSED_CALL_PN: "PN",
+    EventType.CALLKIT_INCOMING: "PN",
+    EventType.TOKEN_READY: "TOKEN",
+    EventType.TOKEN_MISSING: "TOKEN",
+    EventType.WAKE_LOCK: "APP_LIFECYCLE",
+    EventType.APP_LAUNCH: "APP_LIFECYCLE",
+    EventType.APP_WAKE: "APP_LIFECYCLE",
+    EventType.XMPP_CONNECTING: "XMPP",
+    EventType.XMPP_CONNECTED: "XMPP",
+    EventType.XMPP_ERROR: "XMPP",
+    EventType.XMPP_TIMEOUT: "XMPP",
+    EventType.CALL_INITIATE: "SIGNALING",
+    EventType.CALL_INCOMING: "SIGNALING",
+    EventType.CALL_ACCEPT: "SIGNALING",
+    EventType.CALL_ANSWERED: "CALL_STATE",
+    EventType.RINGING: "SIGNALING",
+    EventType.CONFERENCE_WILL_JOIN: "SIGNALING",
+    EventType.CONFERENCE_JOINED: "SIGNALING",
+    EventType.ICE_CHECKING: "ICE",
+    EventType.ICE_CONNECTED: "ICE",
+    EventType.ICE_FAILED: "ICE",
+    EventType.ICE_TIMEOUT: "ICE",
+    EventType.DTLS_SUCCESS: "ICE",
+    EventType.DTLS_FAILED: "ICE",
+    EventType.P2P_ESTABLISHED: "MEDIA",
+    EventType.MEDIA_ESTABLISHED: "MEDIA",
+    EventType.OFFER_RECEIVED: "SIGNALING",
+    EventType.ANSWER_RECEIVED: "SIGNALING",
+    EventType.OFFER_SENT: "SIGNALING",
+    EventType.OFFER_ANSWERED: "SIGNALING",
+    EventType.CALL_TERMINATED: "CALL_STATE",
+    EventType.CALL_MISSED: "CALL_STATE",
+    EventType.CALL_ERROR: "CALL_STATE",
+    EventType.JINGLE_TIMEOUT: "SIGNALING",
+    EventType.JS_CRASH: "CRASH",
+    EventType.SETUP_TIME: "TIMING",
+    EventType.NETWORK_INFO: "NETWORK",
+    EventType.GSM_ACTIVE: "NETWORK",
+    EventType.TRANSPORT_EMPTY: "NETWORK",
+    EventType.CALL_ANALYTICS: "ANALYTICS",
+}
+
+
 # ── Metadata extractors ─────────────────────────────────────
 
 def _extract_meta(m: re.Match) -> dict:
@@ -104,12 +154,24 @@ RULES: list[PatternRule] = [
     (re.compile(r"P2PCallManager\s+Token\s+is\s+null\s+or\s+empty"),
      EventType.TOKEN_MISSING, None),
 
+    (re.compile(r"P2PCallManager\s+tokenResponseTimer\s+expired"),
+     EventType.TOKEN_MISSING, None),
+
+    (re.compile(r"BipHealth:VoIP:CallErrorReasonExpired.*-\s*(?P<error_reason>\w+)"),
+     EventType.CALL_ERROR, _extract_meta),
+
     # ── Token (iOS) ──
     (re.compile(r"CallModule.*Message.*Token\s+(request\s+)?message\s+(sent|received)"),
      EventType.TOKEN_READY, None),
 
     (re.compile(r"CallModule.*StateMachine.*waitingToken\s+to\s+tokenReceived"),
      EventType.TOKEN_READY, None),
+
+    (re.compile(r"CallModule.*StateMachine.*waitingToken\s+to\s+ended"),
+     EventType.TOKEN_MISSING, None),
+
+    (re.compile(r"CallModule.*Configure.*Time\s+To\s+Media\s+Disabled.*No\s+token"),
+     EventType.TOKEN_MISSING, None),
 
     # ── XMPP (Android) ──
     (re.compile(r"XmppConnectionManager\s+state\s+request\s+from\s+(?P<from_state>\w+)\s+to\s*->\s*(?P<to_state>\w+).*Calling\s+from\s*:\s*(?P<caller>.+)"),
@@ -281,10 +343,13 @@ RULES: list[PatternRule] = [
     (re.compile(r"CallModule.*Jitsi-SDK.*runCallEvent\s+called\s+for\s+hangUp"),
      EventType.CALL_TERMINATED, None),
 
-    (re.compile(r"CallModule.*StateMachine.*to\s+ended\s+for\s+callId:\s*(?P<call_id>[A-Za-z0-9\-]+)"),
+    (re.compile(r"CallModule.*StateMachine.*Call\s+State\s+Changed\s+from\s+(?P<from_state>\w+)\s+to\s+ended\s+for\s+callId:\s*(?P<call_id>[A-Za-z0-9\-]+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
     (re.compile(r"CallModule.*StateMachine.*to\s+sessionEnded\s+for\s+callId:\s*(?P<call_id>[A-Za-z0-9\-]+)"),
+     EventType.CALL_TERMINATED, _extract_meta),
+
+    (re.compile(r"CXEndCallAction\s+for\s+uuid:\s*(?P<uuid>[A-Z0-9\-]+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
     # ── Jingle IQ Timeout ──
@@ -302,6 +367,9 @@ RULES: list[PatternRule] = [
      EventType.JS_CRASH, None),
 
     (re.compile(r"Unhandled\s+JS\s+Exception.*ReferenceError"),
+     EventType.JS_CRASH, None),
+
+    (re.compile(r"TypeError.*Cannot\s+read\s+property.*of\s+undefined.*js\s+engine:\s*hermes", re.IGNORECASE),
      EventType.JS_CRASH, None),
 
     # ── ICE Timeout / Setup Time Exceeded ──
@@ -330,9 +398,6 @@ RULES: list[PatternRule] = [
 
     # ── iOS Token race detection ──
     (re.compile(r"CallModule.*Message.*There\s+is\s+no\s+token"),
-     EventType.TOKEN_MISSING, None),
-
-    (re.compile(r"CallModule.*Configure.*Time\s+To\s+Media\s+Disabled.*No\s+token"),
      EventType.TOKEN_MISSING, None),
 
     (re.compile(r"CallModule.*StateMachine.*Call\s+Event\s+Fired:\s*updateToken"),
@@ -395,7 +460,13 @@ RULES: list[PatternRule] = [
      EventType.APP_WAKE, None),
 
     # ── GSM conflict ──
-    (re.compile(r"(?i)(GSM|cellular|phone\s*call|telephony).*(active|ringing|incoming|in.?use|interrupt)"),
+    (re.compile(r"GsmCallStateHandler\s+setGsmCallState::gsmCallActive:\s*true"),
+     EventType.GSM_ACTIVE, None),
+
+    (re.compile(r"GsmCallStateHandler.*gsmCallRinging:\s*true"),
+     EventType.GSM_ACTIVE, None),
+
+    (re.compile(r"CallModule.*CallKitProxy.*gsmCallStateChanged"),
      EventType.GSM_ACTIVE, None),
 
     (re.compile(r"(?i)(audioSession|audio\s*route).*(interrupt|lost|phone)"),
@@ -404,6 +475,17 @@ RULES: list[PatternRule] = [
     # ── Transport Empty ──
     (re.compile(r"(?i)transport\s*(is\s*)?empty"),
      EventType.TRANSPORT_EMPTY, None),
+
+    # ── Call Analytics Ground Truth (Android SDK) ──
+    (re.compile(r"CallAnalytics\s+sendWithIncrement.*CallResult,\s*(?P<call_result>\w+).*CallEndReason,\s*(?P<end_reason>\w+)"),
+     EventType.CALL_ANALYTICS, _extract_meta),
+
+    (re.compile(r"CallAnalytics\s+handleGroupCall.*isMediaEstablished=(?P<media_established>true|false).*callInternalId=(?P<call_id>[a-f0-9\-]+)"),
+     EventType.CALL_ANALYTICS, _extract_meta),
+
+    # ── iOS willJoin → ended (media/ICE failure) ──
+    (re.compile(r"CallModule.*StateMachine.*from\s+willJoin\s+to\s+ended"),
+     EventType.CALL_ERROR, None),
 
     # ── Linphone / SIP (older format) ──
     (re.compile(r"Linphone.*Register.*failed.*io\s*error"),
@@ -495,6 +577,10 @@ def extract_events(parsed_lines: list[ParsedLine]) -> list[LogEvent]:
                     event_type=event_type,
                     raw_line=line.raw,
                     metadata=metadata,
+                    line_number=line.line_number if line.line_number else None,
+                    source_file=line.source_file if line.source_file else None,
+                    matched_pattern_name=pattern.pattern[:80],
+                    event_category=EVENT_CATEGORY_MAP.get(event_type, "OTHER"),
                 ))
                 break  # first match wins
 

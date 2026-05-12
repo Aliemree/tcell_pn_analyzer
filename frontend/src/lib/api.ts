@@ -230,7 +230,6 @@ export interface UploadPreviewResponse {
   total_size_bytes: number;
   estimated_line_count: number;
   detected_platform?: string | null;
-  platform_confidence: number;
   platform_details?: string | null;
   min_timestamp?: string | null;
   max_timestamp?: string | null;

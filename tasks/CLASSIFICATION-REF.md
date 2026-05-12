@@ -51,28 +51,34 @@
 
 ---
 
-## Rule Engine Öncelik Sırası
+## Rule Engine Öncelik Sırası (Gerçek Veriden Doğrulanmış)
 
-| Sıra | Classification | State Koşulu |
-|------|---------------|--------------|
-| 1 | INSUFFICIENT_LOG_DATA | total_events < 3 |
-| 2 | CLIENT_CRASH | crash_state=CRASH_DETECTED |
-| 3 | MICROPHONE_PERMISSION_FAILURE | permission denied event var |
-| 4 | PN_NOT_RECEIVED | pn_state=NOT_FOUND |
-| 5 | PN_RECEIVED_UI_NOT_SHOWN | pn_state=RECEIVED, ui_state=NOT_SHOWN |
-| 6 | TOKEN_MISSING | token_state=MISSING |
-| 7 | TOKEN_DELAY | token_state=DELAYED |
-| 8 | XMPP_CONNECTION_FAILURE | xmpp_state=DISCONNECTED/TIMEOUT |
-| 9 | SIGNALING_FAILURE | signaling_state=FAILED |
-| 10 | CALL_UNREACHABLE | termination_state=UNREACHABLE |
-| 11 | ICE_FAILURE | ice_state=FAILED |
-| 12 | MEDIA_FAILURE | media_state=FAILED/NOT_ESTABLISHED |
-| 13 | NETWORK_FAILURE | network_state=SOCKET_FAILURE/DNS_FAILURE |
-| 14 | GSM_CONFLICT | GSM_ACTIVE event var |
-| 15 | NORMAL_USER_TERMINATION | normal sonlanma pattern |
-| 16 | CALL_SUCCESS | tüm state'ler OK |
-| 17 | UNKNOWN_FAILURE | belirlenemedi |
-| 18 | MULTIPLE_POSSIBLE_CAUSES | 2+ eşit güçte neden |
+> NOT: Gerçek veri analizi sonrası bazı kurallar revize edildi. CallAnalytics ground truth ile doğrulama yapıldı.
+
+| Sıra | Classification | State Koşulu | Veri Kanıtı |
+|------|---------------|--------------|-------------|
+| 0 | NON_CALL_LOG | msgType in (TMMP, TMMS, T, P, CFG, A, V, CHDM, DOC) | 574 non-VoIP txnId |
+| 1 | INSUFFICIENT_LOG_DATA | total_events < 3 | — |
+| 2 | CLIENT_CRASH | crash_state=CRASH_DETECTED (RCTFatalException, ReferenceError) | 50+ iOS crash |
+| 3 | TOKEN_MISSING | tokenResponseTimer expired VEYA waitingToken→ended | 13 Android + 14 iOS = 27 |
+| 4 | PN_NOT_RECEIVED | pn_state=NOT_FOUND (PN sinyali yok, downstream da yok) | — |
+| 5 | PN_RECEIVED_UI_NOT_SHOWN | pn_state=RECEIVED, ui_state=NOT_SHOWN | — |
+| 6 | TOKEN_DELAY | hasToken:false → hasToken:true (geç geldi ama geldi) | 442 hasToken:false |
+| 7 | XMPP_CONNECTION_FAILURE | xmpp_state=DISCONNECTED/TIMEOUT (reconnect başarısız) | AuthFailed(3) |
+| 8 | DTLS_FAILURE | dtlsHandshakeFailed / dtlsHandshakeTimerExpired | 4+3=7 |
+| 9 | ICE_FAILURE | iceConnectionStateFailed VEYA CallEndReason=mediaNotEstablished | 9+44=53 |
+| 10 | CALL_UNREACHABLE | CallResult=Unreachable, InfoMessageReceived=false | 308 |
+| 11 | SIGNALING_FAILURE | signaling_state=FAILED, Jingle IQ timeout | Jingle timeout 4+ |
+| 12 | MEDIA_FAILURE | media_state=NOT_ESTABLISHED (ICE OK ama media yok) | willJoin→ended(66) |
+| 13 | NETWORK_FAILURE | connection.pingThresholdExceeded/droppedError/localNetworkProblem | 6 |
+| 14 | GSM_CONFLICT | GsmCallStateHandler gsmCallActive:true SIRASINDA VoIP failure | — |
+| 15 | RACE_CONDITION | GlareCondition=true + call failure | 20 GlareCondition=true |
+| 16 | TIMEOUT_FAILURE | InitiateTimerExpired / general timeout | 1+ |
+| 17 | CALL_MISSED | CallResult=Missed/NoAnswer, handleTerminateForMissedCall, ringing→ended | 109+28+102=239 |
+| 18 | NORMAL_USER_TERMINATION | reason=CANCEL/DECLINE/BUSY, CallResult=Cancel/Declined/Busy | 71+30+8=109 |
+| 19 | CALL_SUCCESS | CallResult=Accept/Answer + isMediaEstablished=true + Duration>0 | 153+77=230 |
+| 20 | UNKNOWN_FAILURE | Belirlenemedi | 5+3+2=10 |
+| 21 | MULTIPLE_POSSIBLE_CAUSES | 2+ eşit güçte neden | — |
 
 ---
 

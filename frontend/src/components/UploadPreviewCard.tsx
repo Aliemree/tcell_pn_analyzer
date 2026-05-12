@@ -56,7 +56,7 @@ function CategoryBar({
   );
 }
 
-function PlatformBadge({ platform, confidence }: { platform: string; confidence: number }) {
+function PlatformBadge({ platform }: { platform: string }) {
   const config: Record<string, { icon: string; label: string; color: string }> = {
     android: { icon: "🤖", label: "Android", color: "text-green-400 border-green-500/30 bg-green-500/10" },
     ios: { icon: "🍎", label: "iOS", color: "text-blue-400 border-blue-500/30 bg-blue-500/10" },
@@ -67,7 +67,6 @@ function PlatformBadge({ platform, confidence }: { platform: string; confidence:
   return (
     <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-semibold ${c.color}`}>
       {c.icon} {c.label}
-      <span className="text-xs opacity-70">({confidence}%)</span>
     </span>
   );
 }
@@ -114,7 +113,6 @@ export default function UploadPreviewCard({
         </div>
         <PlatformBadge
           platform={preview.detected_platform || "unknown"}
-          confidence={preview.platform_confidence}
         />
       </div>
 

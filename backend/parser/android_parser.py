@@ -20,6 +20,8 @@ class ParsedLine:
     tag: str
     message: str
     raw: str
+    line_number: int = 0
+    source_file: str = ""
 
 
 # Logcat format: MM-DD HH:MM:SS.mmm  PID  TID LEVEL Tag: message
@@ -178,11 +180,13 @@ def parse_android_line(line: str) -> Optional[ParsedLine]:
     )
 
 
-def parse_android_log(content: str) -> list[ParsedLine]:
+def parse_android_log(content: str, source_file: str = "") -> list[ParsedLine]:
     """Parse full Android log content into structured lines."""
     results: list[ParsedLine] = []
-    for line in content.splitlines():
+    for line_num, line in enumerate(content.splitlines(), start=1):
         parsed = parse_android_line(line)
         if parsed is not None:
+            parsed.line_number = line_num
+            parsed.source_file = source_file
             results.append(parsed)
     return results

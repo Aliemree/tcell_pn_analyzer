@@ -36,6 +36,10 @@ from ai_explainer.explainer import generate_explanation
 from ai_explainer.report_generator import generate_structured_report
 from txn_analyzer.analyzer import analyze_by_txn
 from storage.db import save_result, get_history, get_result_by_id
+from utils.enriched_event_builder import enrich_events
+from canonical.state_builder import build_canonical_state
+from canonical.state_classifier import classify_from_state
+from canonical.summary_generator import generate_technical_summary, generate_user_summary
 
 # Event types that indicate an actual call (vs background XMPP keepalive)
 _CALL_INDICATOR_EVENTS = {
@@ -106,11 +110,23 @@ def _analyze_log(
         # Build timeline
         timeline = build_timeline(session)
 
-        # Classify
+        # Classify (rule-engine)
         classification, root_cause = classify(session)
 
         # Get duration
         duration = get_call_duration(session)
+
+        # ── Canonical state analysis ──
+        enriched = enrich_events(session.events)
+        canonical_state = build_canonical_state(enriched, platform=platform)
+        canonical_result = classify_from_state(canonical_state)
+
+        # Use canonical classifier's result if more specific than rule-engine
+        # (canonical uses evidence-based state machine with CALL_ANALYTICS ground truth)
+        canonical_classification = _map_canonical_to_classification(canonical_result.classification)
+        if canonical_classification and classification == Classification.UNKNOWN_FAILURE:
+            classification = canonical_classification
+            root_cause = canonical_result.explanation
 
         # Build result
         result = AnalysisResult(
@@ -123,6 +139,12 @@ def _analyze_log(
             platform=platform,
             call_duration_sec=duration,
             event_count=len(session.events),
+            pn_status=canonical_state.pn_state.value,
+            token_status=canonical_state.token_state.value,
+            xmpp_status=canonical_state.xmpp_state.value,
+            ice_status=canonical_state.ice_state.value,
+            final_state=canonical_state.termination_state.value,
+            secondary_issues=canonical_result.secondary_issues,
         )
 
         # Generate explanation + structured report
@@ -132,6 +154,27 @@ def _analyze_log(
         results.append(result)
 
     return results
+
+
+def _map_canonical_to_classification(canonical_cls: str) -> Classification | None:
+    """Map canonical classifier output to existing Classification enum."""
+    mapping: dict[str, Classification] = {
+        "CLIENT_CRASH": Classification.UNKNOWN_FAILURE,  # No dedicated enum yet
+        "PN_FAILURE": Classification.PN_FAILURE,
+        "RACE_CONDITION": Classification.RACE_CONDITION,
+        "TOKEN_DELAY": Classification.RACE_CONDITION,
+        "XMPP_FAILURE": Classification.XMPP_FAILURE,
+        "GSM_CONFLICT": Classification.GSM_CONFLICT,
+        "ICE_FAILURE": Classification.ICE_FAILURE,
+        "MEDIA_FAILURE": Classification.NETWORK_FAILURE,
+        "NETWORK_FAILURE": Classification.NETWORK_FAILURE,
+        "CALL_MISSED": Classification.CALL_MISSED_CLASSIFICATION,
+        "CALL_UNREACHABLE": Classification.CALL_UNREACHABLE_CLASSIFICATION,
+        "TIMEOUT_FAILURE": Classification.TIMEOUT_FAILURE,
+        "CALL_SUCCESS": Classification.CALL_SUCCESS,
+        "NORMAL_USER_TERMINATION": Classification.CALL_SUCCESS,
+    }
+    return mapping.get(canonical_cls)
 
 
 @app.get("/health")
@@ -232,7 +275,6 @@ async def preview_upload(file: UploadFile = File(...)):
                 platform_counts = Counter(p.platform.value for p in all_platforms)
                 dominant = platform_counts.most_common(1)[0]
                 response.detected_platform = dominant[0]
-                response.platform_confidence = max(p.confidence for p in all_platforms)
 
         else:
             # Single file
@@ -252,7 +294,6 @@ async def preview_upload(file: UploadFile = File(...)):
             # Platform
             pdet = detect_platform_detailed(content, filename=filename)
             response.detected_platform = pdet.platform.value
-            response.platform_confidence = pdet.confidence
             response.platform_details = pdet.reason
 
             # Scan

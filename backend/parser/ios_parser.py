@@ -84,11 +84,13 @@ def parse_ios_line(line: str) -> Optional[ParsedLine]:
     )
 
 
-def parse_ios_log(content: str) -> list[ParsedLine]:
+def parse_ios_log(content: str, source_file: str = "") -> list[ParsedLine]:
     """Parse full iOS log content."""
     results: list[ParsedLine] = []
-    for line in content.splitlines():
+    for line_num, line in enumerate(content.splitlines(), start=1):
         parsed = parse_ios_line(line)
         if parsed is not None:
+            parsed.line_number = line_num
+            parsed.source_file = source_file
             results.append(parsed)
     return results

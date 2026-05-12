@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import uuid as _uuid
 from enum import Enum
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # ── Event Types ─────────────────────────────────────────────
@@ -70,6 +71,8 @@ class EventType(str, Enum):
     # iOS-specific PN
     VOIP_PN_IOS = "VOIP_PN_IOS"
     CALLKIT_INCOMING = "CALLKIT_INCOMING"
+    # Call Analytics (ground truth from SDK)
+    CALL_ANALYTICS = "CALL_ANALYTICS"
 
 
 # ── Classification ──────────────────────────────────────────
@@ -100,6 +103,159 @@ class LogEvent(BaseModel):
     event_type: EventType
     raw_line: str
     metadata: dict = {}
+    line_number: Optional[int] = None
+    source_file: Optional[str] = None
+    matched_pattern_name: Optional[str] = None
+    event_category: Optional[str] = None
+
+
+# ── Evidence-Based Event Models (Phase 3) ───────────────────
+
+class RelatedIdentifiers(BaseModel):
+    """Identifiers found in a log line or event context."""
+    txn_id: Optional[str] = None
+    call_id: Optional[str] = None
+    room_name: Optional[str] = None
+    jid: Optional[str] = None
+    message_id: Optional[str] = None
+    uuid: Optional[str] = None
+
+
+class EnrichedEvent(BaseModel):
+    """Extended event with full evidence trail."""
+    id: str = Field(default_factory=lambda: str(_uuid.uuid4())[:8])
+    # Core event fields (same as LogEvent)
+    timestamp: str
+    event_type: EventType
+    raw_line: str = ""
+    metadata: dict = {}
+    # Evidence fields
+    event_category: str = "OTHER"
+    source_file: Optional[str] = None
+    line_number: Optional[int] = None
+    raw_line_masked: Optional[str] = None
+    raw_line_hash: Optional[str] = None
+    matched_pattern_name: Optional[str] = None
+    severity: str = "info"  # info, warning, error, critical
+    explanation: Optional[str] = None
+    related_identifiers: Optional[RelatedIdentifiers] = None
+    is_inferred: bool = False
+    inference_reason: Optional[str] = None
+
+
+class EvidenceLine(BaseModel):
+    """A single piece of evidence supporting a classification."""
+    evidence_id: str = Field(default_factory=lambda: str(_uuid.uuid4())[:8])
+    event_id: str = ""
+    importance: str = "medium"  # critical, high, medium, low
+    timestamp: str = ""
+    event_type: str = ""
+    source_file: Optional[str] = None
+    line_number: Optional[int] = None
+    matched_pattern: Optional[str] = None
+    explanation: str = ""
+    raw_line_masked: Optional[str] = None
+    category: str = "OTHER"
+
+
+# ── Canonical State Enums (Phase 4) ─────────────────────────
+
+class PnState(str, Enum):
+    RECEIVED = "RECEIVED"
+    INFERRED = "INFERRED"
+    NOT_FOUND = "NOT_FOUND"
+    UNKNOWN = "UNKNOWN"
+
+
+class UiState(str, Enum):
+    SHOWN = "SHOWN"
+    NOT_SHOWN = "NOT_SHOWN"
+    UNKNOWN = "UNKNOWN"
+
+
+class TokenState(str, Enum):
+    READY = "READY"
+    MISSING = "MISSING"
+    DELAYED = "DELAYED"
+    UNKNOWN = "UNKNOWN"
+
+
+class XmppState(str, Enum):
+    CONNECTED = "CONNECTED"
+    DISCONNECTED = "DISCONNECTED"
+    TIMEOUT = "TIMEOUT"
+    RECONNECTING = "RECONNECTING"
+    UNKNOWN = "UNKNOWN"
+
+
+class SignalingState(str, Enum):
+    STARTED = "STARTED"
+    RINGING_SENT = "RINGING_SENT"
+    INITIATE_RECEIVED = "INITIATE_RECEIVED"
+    FAILED = "FAILED"
+    UNKNOWN = "UNKNOWN"
+
+
+class IceState(str, Enum):
+    NOT_STARTED = "NOT_STARTED"
+    CHECKING = "CHECKING"
+    CONNECTED = "CONNECTED"
+    FAILED = "FAILED"
+    DISCONNECTED = "DISCONNECTED"
+    UNKNOWN = "UNKNOWN"
+
+
+class MediaState(str, Enum):
+    ESTABLISHED = "ESTABLISHED"
+    NOT_ESTABLISHED = "NOT_ESTABLISHED"
+    FAILED = "FAILED"
+    UNKNOWN = "UNKNOWN"
+
+
+class CrashState(str, Enum):
+    CRASH_DETECTED = "CRASH_DETECTED"
+    NO_CRASH = "NO_CRASH"
+    UNKNOWN = "UNKNOWN"
+
+
+class NetworkState(str, Enum):
+    STABLE = "STABLE"
+    CHANGED = "CHANGED"
+    SOCKET_FAILURE = "SOCKET_FAILURE"
+    DNS_FAILURE = "DNS_FAILURE"
+    UNKNOWN = "UNKNOWN"
+
+
+class TerminationState(str, Enum):
+    USER_CANCEL = "USER_CANCEL"
+    REMOTE_CANCEL = "REMOTE_CANCEL"
+    TIMEOUT = "TIMEOUT"
+    MISSED = "MISSED"
+    UNREACHABLE = "UNREACHABLE"
+    UNKNOWN = "UNKNOWN"
+
+
+class CanonicalAnalysisState(BaseModel):
+    """Single source-of-truth state for an analysis."""
+    analysis_id: str = Field(default_factory=lambda: str(_uuid.uuid4())[:12])
+    platform: str = "unknown"
+    time_range: Optional[dict] = None
+    identifiers: Optional[RelatedIdentifiers] = None
+    # Phase states
+    pn_state: PnState = PnState.UNKNOWN
+    ui_state: UiState = UiState.UNKNOWN
+    token_state: TokenState = TokenState.UNKNOWN
+    xmpp_state: XmppState = XmppState.UNKNOWN
+    signaling_state: SignalingState = SignalingState.UNKNOWN
+    ice_state: IceState = IceState.UNKNOWN
+    media_state: MediaState = MediaState.UNKNOWN
+    crash_state: CrashState = CrashState.UNKNOWN
+    network_state: NetworkState = NetworkState.UNKNOWN
+    termination_state: TerminationState = TerminationState.UNKNOWN
+    # Evidence tracking
+    evidence_map: dict = {}  # state_field → list of event_ids
+    missing_evidence: list[str] = []
+    conflicting_evidence: list[str] = []
 
 
 class CallSession(BaseModel):
@@ -202,6 +358,10 @@ class AnalyzeCaseResponse(BaseModel):
     filters_applied: Optional[dict] = None
     # Storage
     history_id: Optional[int] = None
+    # Phase 3+4: Canonical state & evidence
+    canonical_state: Optional[CanonicalAnalysisState] = None
+    enriched_events: Optional[list[EnrichedEvent]] = None
+    evidence_lines: Optional[list[EvidenceLine]] = None
 
 
 class HistoryEntry(BaseModel):
@@ -248,7 +408,6 @@ class UploadPreviewResponse(BaseModel):
 
     # Platform
     detected_platform: Optional[str] = None
-    platform_confidence: int = 0
     platform_details: Optional[str] = None
 
     # Time range
