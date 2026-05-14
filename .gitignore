@@ -17,6 +17,7 @@ frontend/.turbo/
 
 # ── IDE ──
 .vscode/
+.examples/
 .idea/
 *.swp
 *.swo
