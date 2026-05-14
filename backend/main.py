@@ -91,6 +91,14 @@ def _extract_b_client_from_content(content: str) -> Optional[str]:
     """Extract B client (log owner) MSISDN from raw log content.
     Scans registration and connection lines that identify the device owner.
     """
+    # Android: bipUserId in VoIPSDK init params (most reliable for Android)
+    m = _re.search(r'"bipUserId"\s*:\s*"(\d{10,12})"', content)
+    if m:
+        return m.group(1)
+    # Android: bipUserId without quotes (older format)
+    m = _re.search(r'bipUserId["\s:]+(\d{10,12})@', content)
+    if m:
+        return m.group(1)
     # iOS: myJid is: 905366555440@tims.turkcell.com.tr (most reliable for iOS)
     m = _re.search(r"myJid\s+is:\s*(\d{10,12})@", content)
     if m:
@@ -107,7 +115,7 @@ def _extract_b_client_from_content(content: str) -> Optional[str]:
     m = _re.search(r"simCardPhoneNumber:\s*\+?(\d{10,12})", content)
     if m:
         return m.group(1)
-    # Android: participants= [Participant[jid=905313185623@tims...
+    # Android: participants= [Participant[jid=@tims...
     # This is the B client (device owner) when it's an incoming call
     # Disambiguate: B client is in participants but NOT in callInitiator
     participants = set(_re.findall(r"participants=\s*\[Participant\[jid=(\d{10,12})@", content))
@@ -514,7 +522,21 @@ def _analyze_log(
         if not caller_msisdn:
             caller_msisdn = b_client_msisdn
         callee_msisdn, call_direction = _extract_remote_party(session, b_client=b_client_msisdn)
+
+        # Session-level fallback: try room_name before file-level fallback
+        if not callee_msisdn and room_name:
+            _m_room = _re.match(r"(\d{10,12})_[a-f0-9\-]+_call", room_name)
+            if _m_room and _m_room.group(1) != b_client_msisdn:
+                callee_msisdn = _m_room.group(1)
         if not callee_msisdn:
+            # Search session raw lines for any MSISDN pattern (session-scoped)
+            for ev in session.events:
+                _m_jid = _re.search(r"(?:from|to):\s*(\d{10,12})@", ev.raw_line)
+                if _m_jid and _m_jid.group(1) != b_client_msisdn:
+                    callee_msisdn = _m_jid.group(1)
+                    break
+        # File-level fallback only if single session
+        if not callee_msisdn and len(sessions) == 1:
             callee_msisdn = a_client_fallback
 
         # ── Call resume count ──
