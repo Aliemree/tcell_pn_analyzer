@@ -191,17 +191,7 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
 
 def get_call_duration(session: CallSession) -> Optional[float]:
     """Extract call duration from session events (seconds)."""
-    # Check SETUP_TIME events first
-    for ev in session.events:
-        if ev.event_type == EventType.SETUP_TIME:
-            tt = ev.metadata.get("timing_type", "")
-            if "duration" in tt.lower():
-                val = ev.metadata.get("duration_value")
-                unit = ev.metadata.get("duration_unit", "ms")
-                if val:
-                    v = float(val)
-                    return v if unit == "second" else v / 1000.0
-
+    # Check for explicit duration_sec in event metadata
     for ev in reversed(session.events):
         dur = ev.metadata.get("duration_sec")
         if dur:
@@ -221,5 +211,23 @@ def get_call_duration(session: CallSession) -> Optional[float]:
 
     if media_start and call_end:
         return (call_end - media_start).total_seconds()
+
+    # Fallback: CONFERENCE_JOINED to CALL_TERMINATED
+    conf_start = None
+    for ev in session.events:
+        if ev.event_type in (EventType.CONFERENCE_JOINED, EventType.CONFERENCE_WILL_JOIN):
+            if conf_start is None:
+                conf_start = _parse_ts(ev.timestamp)
+    if conf_start and call_end:
+        return (call_end - conf_start).total_seconds()
+
+    # Last resort: first event to last event in session
+    if len(session.events) >= 2:
+        first_ts = _parse_ts(session.events[0].timestamp)
+        last_ts = _parse_ts(session.events[-1].timestamp)
+        if first_ts and last_ts:
+            total = (last_ts - first_ts).total_seconds()
+            if total > 1.0:  # Only if more than 1 second
+                return total
 
     return None

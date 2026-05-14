@@ -8,6 +8,7 @@ const navItems = [
   { href: "/", label: "Yeni Analiz", icon: "🔍" },
   { href: "/dashboard", label: "Dashboard", icon: "📊" },
   { href: "/history", label: "Geçmiş", icon: "📋" },
+  { href: "/reports", label: "Raporlar", icon: "📄" },
 ];
 
 export default function Navbar() {

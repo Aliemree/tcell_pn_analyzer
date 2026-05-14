@@ -34,70 +34,6 @@ function platformIcon(platform: string): string {
 
 // ──────────────────────────── Sub-components ───────────────────
 
-function StatCard({
-  icon,
-  label,
-  value,
-  highlight = false,
-}: {
-  icon: string;
-  label: string;
-  value: string | number;
-  highlight?: boolean;
-}) {
-  return (
-    <div
-      className={`flex flex-col items-center justify-center rounded-xl border p-3 gap-0.5 ${
-        highlight
-          ? "bg-blue-500/10 border-blue-500/30"
-          : "bg-[var(--bg-primary)] border-gray-700"
-      }`}
-    >
-      <span className="text-lg">{icon}</span>
-      <span
-        className={`text-lg font-bold tabular-nums ${
-          highlight ? "text-blue-300" : "text-gray-200"
-        }`}
-      >
-        {typeof value === "number" ? value.toLocaleString() : value}
-      </span>
-      <span className="text-[11px] text-gray-500 text-center leading-tight">
-        {label}
-      </span>
-    </div>
-  );
-}
-
-function CategoryBar({
-  label,
-  count,
-  total,
-  color,
-}: {
-  label: string;
-  count: number;
-  total: number;
-  color: string;
-}) {
-  const pct = total > 0 ? Math.min(100, (count / total) * 100) : 0;
-  return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs text-gray-500 w-16 text-right shrink-0">
-        {label}
-      </span>
-      <div className="flex-1 bg-gray-800 rounded-full h-1.5 overflow-hidden">
-        <div
-          className={`h-full rounded-full ${color}`}
-          style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }}
-        />
-      </div>
-      <span className="text-xs text-gray-500 w-12 text-right font-mono shrink-0">
-        {count.toLocaleString()}
-      </span>
-    </div>
-  );
-}
-
 function TxnChip({
   txnId,
   selected,
@@ -139,6 +75,7 @@ function FileAccordionRow({
   searchQuery: string;
 }) {
   if (!file.is_supported) return null;
+  if (!file.is_call_relevant) return null;
 
   const txnIds = file.detected_txn_ids ?? [];
   const filtered = searchQuery
@@ -150,7 +87,6 @@ function FileAccordionRow({
   const hasMatch = filtered.length > 0;
   const hasSelected = txnIds.includes(selectedTxnId);
 
-  // Don't render if search active and no match
   if (searchQuery && !hasMatch) return null;
 
   const shortName = file.filename.split("/").pop() || file.filename;
@@ -163,7 +99,6 @@ function FileAccordionRow({
           : "border-gray-700 bg-[var(--bg-primary)]"
       }`}
     >
-      {/* File header — click to expand */}
       <button
         onClick={onToggle}
         className="w-full flex items-center gap-2 px-3 py-2.5 text-left"
@@ -191,7 +126,6 @@ function FileAccordionRow({
         </span>
       </button>
 
-      {/* Expanded chips */}
       {isOpen && (
         <div className="px-3 pb-3 pt-1 border-t border-gray-700/50">
           {filtered.length > 0 ? (
@@ -228,14 +162,12 @@ export default function UploadPreviewCard({
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [expandedFiles, setExpandedFiles] = useState<Set<string>>(() => {
-    // Default: expand first file that has txnIds
     if (preview.is_zip && preview.files) {
       const first = preview.files.find((f) => (f.detected_txn_ids ?? []).length > 0);
       if (first) return new Set([first.filename]);
     }
     return new Set();
   });
-  const [showDetails, setShowDetails] = useState(false);
 
   // Error state
   if (!preview.success && preview.error) {
@@ -256,14 +188,6 @@ export default function UploadPreviewCard({
     : [];
   const totalTxnCount = preview.is_zip ? allZipTxnIds.length : singleFileTxnIds.length;
   const hasAnyTxnIds = totalTxnCount > 0;
-
-  const totalCategoryLines =
-    preview.pn_related_lines_count +
-    preview.xmpp_related_lines_count +
-    preview.ice_related_lines_count +
-    preview.crash_related_lines_count +
-    preview.network_related_lines_count +
-    preview.call_related_lines_count;
 
   // Filtered single-file chips
   const filteredSingleTxnIds = useMemo(() => {
@@ -299,9 +223,7 @@ export default function UploadPreviewCard({
 
   const canAnalyze =
     !isLoading &&
-    (mode === "txn"
-      ? !!selectedTxnId || preview.possible_call_sessions_count > 0
-      : true);
+    (mode === "txn" ? !!selectedTxnId : true);
 
   // Platform label
   const platformLabel =
@@ -315,78 +237,48 @@ export default function UploadPreviewCard({
 
   return (
     <div className="space-y-4">
-      {/* ── Dosya Özeti ── */}
+      {/* ── Dosya Özeti (Compact) ── */}
       <div className="bg-[var(--bg-card)] rounded-2xl border border-gray-700 p-5">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-0.5">
-              Dosya Özeti
-            </p>
-            <p className="text-sm font-mono text-gray-200 truncate max-w-[280px]">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-sm font-semibold text-gray-400 bg-[var(--bg-primary)] border border-gray-700 px-3 py-1.5 rounded-full shrink-0">
+              {platformLabel}
+            </span>
+            <p className="text-sm font-mono text-gray-300 truncate">
               {preview.uploaded_filename}
             </p>
           </div>
-          <span className="text-sm font-semibold text-gray-400 bg-[var(--bg-primary)] border border-gray-700 px-3 py-1.5 rounded-full">
-            {platformLabel}
+          <span className="text-xs text-gray-500 shrink-0 ml-3">
+            {formatBytes(preview.total_size_bytes)}
           </span>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          <StatCard
-            icon="📦"
-            label="Boyut"
-            value={formatBytes(preview.total_size_bytes)}
-          />
-          <StatCard
-            icon="📝"
-            label="Satır"
-            value={preview.estimated_line_count}
-          />
-          <StatCard
-            icon="📞"
-            label="Çağrı"
-            value={preview.possible_call_sessions_count}
-            highlight={preview.possible_call_sessions_count > 0}
-          />
-          <StatCard
-            icon="🔑"
-            label="TxnID"
-            value={preview.detected_txn_ids_count}
-            highlight={preview.detected_txn_ids_count > 0}
-          />
-          <StatCard
-            icon="📱"
-            label="CallID"
-            value={preview.detected_call_ids_count}
-          />
-          <StatCard
-            icon="🏠"
-            label="Room"
-            value={preview.detected_room_names_count}
-          />
+        {/* Key Info Row */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="bg-blue-500/10 border border-blue-500/20 text-blue-400 px-2.5 py-1 rounded-lg font-semibold">
+            🔑 {totalTxnCount} VoIP TxnID
+          </span>
+          <span className="bg-[var(--bg-primary)] border border-gray-700 text-gray-400 px-2.5 py-1 rounded-lg">
+            📞 {preview.possible_call_sessions_count} çağrı oturumu
+          </span>
+          {preview.is_zip && (
+            <span className="bg-[var(--bg-primary)] border border-gray-700 text-gray-400 px-2.5 py-1 rounded-lg">
+              📁 {preview.supported_files_count} dosya
+            </span>
+          )}
         </div>
 
         {/* Time range */}
         {(preview.min_timestamp || preview.max_timestamp) && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-gray-500 bg-[var(--bg-primary)] rounded-lg px-3 py-2 border border-gray-700/60">
+          <div className="mt-3 flex items-center gap-2 text-xs text-gray-500">
             <span>⏱</span>
             <span className="font-mono text-gray-400">
               {preview.min_timestamp || "?"}
             </span>
-            <span>→</span>
+            <span className="text-gray-600">→</span>
             <span className="font-mono text-gray-400">
               {preview.max_timestamp || "?"}
             </span>
-          </div>
-        )}
-
-        {/* ZIP files count */}
-        {preview.is_zip && (
-          <div className="mt-2 text-xs text-gray-500">
-            {preview.supported_files_count} dosya destekleniyor /{" "}
-            {preview.total_files_detected} toplam
           </div>
         )}
       </div>
@@ -436,7 +328,7 @@ export default function UploadPreviewCard({
                         onClick={() => setSelectedTxnId("")}
                         className="text-gray-500 hover:text-red-400 transition-colors text-xs px-2 py-1 rounded hover:bg-red-500/10"
                       >
-                        ✕ Seçimi kaldır
+                        ✕
                       </button>
                     </div>
                   ) : (
@@ -513,7 +405,7 @@ export default function UploadPreviewCard({
                     </p>
                     <input
                       type="text"
-                      placeholder="örn. FBpdI-10"
+                      placeholder="örn. FBpdI-10 veya UUID"
                       value={
                         selectedTxnId &&
                         !singleFileTxnIds.includes(selectedTxnId) &&
@@ -531,13 +423,13 @@ export default function UploadPreviewCard({
                 <div className="space-y-3">
                   <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
                     <p className="text-sm text-amber-300">
-                      ⚠️ Bu dosyada TxnID tespit edilemedi. TxnID&apos;yi manuel
-                      girebilir veya Zaman Aralığı sekmesini kullanabilirsiniz.
+                      Bu dosyada VoIP TxnID tespit edilemedi. Manuel girebilir
+                      veya Zaman Aralığı sekmesini kullanabilirsiniz.
                     </p>
                   </div>
                   <input
                     type="text"
-                    placeholder="TxnID manuel girin (örn. FBpdI-10)"
+                    placeholder="TxnID veya CallID girin"
                     value={selectedTxnId}
                     onChange={(e) => setSelectedTxnId(e.target.value)}
                     className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500/60 focus:outline-none font-mono"
@@ -569,7 +461,7 @@ export default function UploadPreviewCard({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                    Başlangıç Zamanı
+                    Başlangıç
                   </label>
                   <input
                     type="text"
@@ -581,7 +473,7 @@ export default function UploadPreviewCard({
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                    Bitiş Zamanı
+                    Bitiş
                   </label>
                   <input
                     type="text"
@@ -592,151 +484,10 @@ export default function UploadPreviewCard({
                   />
                 </div>
               </div>
-              <p className="text-xs text-gray-600">
-                Her iki alan boş bırakılırsa tüm log taranır (yavaş olabilir).
-              </p>
             </div>
           )}
         </div>
       </div>
-
-      {/* ── Detaylar (katlanabilir) ── */}
-      <div className="bg-[var(--bg-card)] rounded-2xl border border-gray-700 overflow-hidden">
-        <button
-          onClick={() => setShowDetails((v) => !v)}
-          className="w-full flex items-center justify-between px-5 py-3.5 text-sm text-gray-400 hover:text-gray-200 transition-colors"
-        >
-          <span className="font-medium">📊 Detaylar & İçerik Dağılımı</span>
-          <span
-            className={`transition-transform text-gray-600 ${
-              showDetails ? "rotate-90" : ""
-            }`}
-          >
-            ›
-          </span>
-        </button>
-
-        {showDetails && (
-          <div className="px-5 pb-5 space-y-4 border-t border-gray-700">
-            {/* Category distribution */}
-            {totalCategoryLines > 0 && (
-              <div className="space-y-2 pt-4">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  İçerik Dağılımı
-                </p>
-                <div className="space-y-2">
-                  <CategoryBar
-                    label="PN"
-                    count={preview.pn_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-purple-500"
-                  />
-                  <CategoryBar
-                    label="XMPP"
-                    count={preview.xmpp_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-blue-500"
-                  />
-                  <CategoryBar
-                    label="Çağrı"
-                    count={preview.call_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-emerald-500"
-                  />
-                  <CategoryBar
-                    label="ICE"
-                    count={preview.ice_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-red-500"
-                  />
-                  <CategoryBar
-                    label="Network"
-                    count={preview.network_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-gray-500"
-                  />
-                  <CategoryBar
-                    label="Crash"
-                    count={preview.crash_related_lines_count}
-                    total={preview.estimated_line_count}
-                    color="bg-orange-500"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* ZIP file list */}
-            {preview.is_zip && preview.files.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  ZIP İçeriği
-                </p>
-                <div className="space-y-1">
-                  {preview.files.map((f, i) => (
-                    <div
-                      key={i}
-                      className={`flex items-center justify-between text-xs px-3 py-1.5 rounded-lg ${
-                        f.is_supported
-                          ? "bg-[var(--bg-primary)] text-gray-300"
-                          : "bg-red-500/5 text-gray-500"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 truncate flex-1">
-                        <span>
-                          {f.detected_platform === "android"
-                            ? "🤖"
-                            : f.detected_platform === "ios"
-                            ? "🍎"
-                            : "📄"}
-                        </span>
-                        <span className="font-mono truncate">{f.filename}</span>
-                      </div>
-                      <span className="ml-2 text-gray-500 shrink-0">
-                        {f.is_supported
-                          ? `${f.estimated_line_count.toLocaleString()} satır`
-                          : f.skip_reason || "desteklenmiyor"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Warnings */}
-            {preview.parse_warnings.length > 0 && (
-              <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-3">
-                <p className="text-xs font-semibold text-yellow-400 mb-1">
-                  ⚠️ Uyarılar
-                </p>
-                <ul className="text-xs text-yellow-300/80 space-y-1">
-                  {preview.parse_warnings.map((w, i) => (
-                    <li key={i}>• {w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {preview.corrupted_files_count > 0 && (
-              <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-                <p className="text-xs text-red-300">
-                  ⛔ {preview.corrupted_files_count} dosya bozuk veya okunamaz
-                  — analiz dışı bırakıldı.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* PII warning (always visible) */}
-      {preview.pii_detected && (
-        <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl px-4 py-3">
-          <p className="text-xs text-orange-300">
-            🔒 Kişisel veri (PII) tespit edildi. Analiz sonuçlarında hassas
-            bilgiler maskelenecektir.
-          </p>
-        </div>
-      )}
 
       {/* Error */}
       {error && (
@@ -774,9 +525,7 @@ export default function UploadPreviewCard({
         ) : mode === "txn" ? (
           selectedTxnId
             ? `🔍 Analizi Başlat — ${selectedTxnId}`
-            : preview.possible_call_sessions_count > 0
-            ? "🔍 Analizi Başlat (tüm oturumlar)"
-            : "⚠️ TxnID seçin veya girin"
+            : "🔍 TxnID seçin veya girin"
         ) : (
           "🔍 Zaman Aralığını Analiz Et"
         )}

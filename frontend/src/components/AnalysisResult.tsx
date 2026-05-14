@@ -92,7 +92,7 @@ export default function AnalysisResultCard({
               </div>
 
               {/* Identifiers */}
-              <div className="flex gap-6 text-sm">
+              <div className="flex flex-wrap gap-6 text-sm">
                 {result.call_id && (
                   <div>
                     <span className="text-gray-500">Call ID: </span>
@@ -109,6 +109,26 @@ export default function AnalysisResultCard({
                     </span>
                   </div>
                 )}
+                {result.call_duration_sec != null && result.call_duration_sec > 0 && (
+                  <div>
+                    <span className="text-gray-500">⏱ Süre: </span>
+                    <span className="font-semibold text-emerald-400">
+                      {result.call_duration_sec >= 60
+                        ? `${Math.floor(result.call_duration_sec / 60)}dk ${Math.round(result.call_duration_sec % 60)}sn`
+                        : `${Math.round(result.call_duration_sec)}sn`}
+                    </span>
+                  </div>
+                )}
+                {result.call_direction && (
+                  <div>
+                    <span className="text-gray-500">
+                      {result.call_direction === "incoming" ? "📥" : "📤"}{" "}
+                    </span>
+                    <span className={`font-semibold ${result.call_direction === "incoming" ? "text-cyan-400" : "text-orange-400"}`}>
+                      {result.call_direction === "incoming" ? "Gelen" : "Giden"}
+                    </span>
+                  </div>
+                )}
                 {result.time_range && (
                   <div>
                     <span className="text-gray-500">Time: </span>
@@ -118,6 +138,36 @@ export default function AnalysisResultCard({
                   </div>
                 )}
               </div>
+
+              {/* Client A / Client B */}
+              {(result.caller_msisdn || result.callee_msisdn) && (
+                <div className="bg-[var(--bg-primary)] rounded-lg border border-gray-700 p-3">
+                  <div className="flex flex-wrap gap-6 text-sm">
+                    {result.caller_msisdn && (
+                      <div className="flex items-center gap-2">
+                        <span className="bg-blue-500/20 text-blue-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-500/30">
+                          B
+                        </span>
+                        <span className="text-gray-400">Log Sahibi:</span>
+                        <span className="font-mono text-gray-200 font-semibold">
+                          {result.caller_msisdn}
+                        </span>
+                      </div>
+                    )}
+                    {result.callee_msisdn && (
+                      <div className="flex items-center gap-2">
+                        <span className="bg-orange-500/20 text-orange-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-orange-500/30">
+                          A
+                        </span>
+                        <span className="text-gray-400">Karşı Taraf:</span>
+                        <span className="font-mono text-gray-200 font-semibold">
+                          {result.callee_msisdn}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Root Cause */}
               <div className="bg-[var(--bg-secondary)] rounded-lg p-4">

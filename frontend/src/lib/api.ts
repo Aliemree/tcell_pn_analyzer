@@ -5,6 +5,33 @@ export interface TimelineEntry {
   delta_ms: number | null;
 }
 
+export interface ConsistencyResult {
+  is_consistent: boolean;
+  detected_conflicts: { field: string; expected: string; actual: string; rule: string }[];
+  auto_corrected_fields: { field: string; old_value: string; new_value: string; reason: string }[];
+  warnings: string[];
+  final_safe_classification: string | null;
+}
+
+export interface ConfidenceBreakdown {
+  total_score: number;
+  evidence_score: number;
+  state_completeness_score: number;
+  consistency_score: number;
+  pattern_match_score: number;
+  context_coverage_score: number;
+  explanation: string;
+  limiting_factors: string[];
+}
+
+export interface ActionItem {
+  action_title: string;
+  who_should_check: string;
+  priority: string;
+  explanation: string;
+  concrete_next_step: string;
+}
+
 export interface AnalysisResult {
   call_id: string | null;
   room_name: string | null;
@@ -23,6 +50,14 @@ export interface AnalysisResult {
   final_state: string | null;
   structured_report: string | null;
   secondary_issues: string[];
+  // B/A Client info
+  caller_msisdn: string | null;    // B client (log sahibi)
+  callee_msisdn: string | null;    // A client (karşı taraf)
+  call_direction: string | null;   // "outgoing" | "incoming"
+  call_resume_count: number;       // Arama süresince uygulamanın yeniden aktif olma sayısı
+  consistency?: ConsistencyResult | null;
+  confidence?: ConfidenceBreakdown | null;
+  action_items?: ActionItem[];
 }
 
 export interface UploadResponse {
@@ -213,6 +248,7 @@ export interface FilePreviewInfo {
   file_type: string;
   size_bytes: number;
   is_supported: boolean;
+  is_call_relevant: boolean;
   skip_reason?: string | null;
   detected_platform?: string | null;
   estimated_line_count: number;
@@ -296,4 +332,119 @@ export async function exportResults(
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// ── Dashboard ──────────────────────────────────────────────
+export interface DashboardResponse {
+  total_analyses: number;
+  last_7_days_analyses: number;
+  critical_cases_count: number;
+  pn_problem_count: number;
+  xmpp_problem_count: number;
+  ice_media_problem_count: number;
+  crash_count: number;
+  average_confidence: number;
+  recent_analyses: HistoryEntry[];
+  top_root_causes: { classification: string; count: number }[];
+}
+
+export async function getDashboard(): Promise<DashboardResponse> {
+  const res = await fetch(`${API_BASE}/dashboard`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── Critical Scan ──────────────────────────────────────────
+export interface CriticalCase {
+  case_id: string;
+  classification: string;
+  severity: string;
+  confidence: number;
+  timestamp?: string | null;
+  source_file?: string | null;
+  short_summary: string;
+  evidence_count: number;
+  issue_codes: string[];
+}
+
+export interface CriticalScanResponse {
+  success: boolean;
+  total_sessions: number;
+  critical_sessions: number;
+  grouped_by_classification: Record<string, number>;
+  top_issues: string[];
+  critical_cases: CriticalCase[];
+  error?: string | null;
+}
+
+export async function scanCritical(file: File): Promise<CriticalScanResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE}/scan-critical`, { method: "POST", body: formData });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── Scan All ───────────────────────────────────────────────
+export interface SessionSummary {
+  session_id: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  event_count: number;
+  classification: string;
+  severity: string;
+  confidence: number;
+  is_critical: boolean;
+}
+
+export interface FullScanResponse {
+  success: boolean;
+  detected_call_sessions: number;
+  sessions: SessionSummary[];
+  success_count: number;
+  failure_count: number;
+  root_cause_distribution: Record<string, number>;
+  error?: string | null;
+}
+
+export async function scanAll(file: File): Promise<FullScanResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE}/scan-all`, { method: "POST", body: formData });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── History Delete ─────────────────────────────────────────
+export async function deleteHistory(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/history/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+// ── Report Endpoints ───────────────────────────────────────
+export async function getReport(analysisId: number, type: "executive" | "technical" | "full"): Promise<{ format?: string; content?: string }> {
+  const res = await fetch(`${API_BASE}/report/${analysisId}/${type}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── History Filtered ───────────────────────────────────────
+export interface HistoryFilterParams {
+  classification?: string;
+  txn_id?: string;
+  call_id?: string;
+  start_date?: string;
+  end_date?: string;
+  sort_by?: string;
+  sort_order?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function getHistoryFiltered(params: HistoryFilterParams): Promise<{ history: HistoryEntry[]; total_count: number }> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined) qs.set(k, String(v)); });
+  const res = await fetch(`${API_BASE}/history-filtered?${qs.toString()}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }

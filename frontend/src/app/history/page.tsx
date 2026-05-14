@@ -1,8 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HistoryEntry, getHistory } from "@/lib/api";
+import { useEffect, useState, useCallback } from "react";
+import { HistoryEntry, getHistory, deleteHistory } from "@/lib/api";
 import Link from "next/link";
+
+const CLASSIFICATIONS = [
+  "ALL",
+  "PN_FAILURE",
+  "RACE_CONDITION",
+  "TOKEN_DELAY",
+  "XMPP_FAILURE",
+  "ICE_FAILURE",
+  "MEDIA_FAILURE",
+  "NETWORK_FAILURE",
+  "CLIENT_CRASH",
+  "GSM_CONFLICT",
+  "CALL_SUCCESS",
+  "CALL_MISSED",
+  "UNKNOWN_FAILURE",
+  "DTLS_FAILURE",
+];
 
 function classificationColor(c: string | null): string {
   if (!c) return "text-gray-400";
@@ -76,13 +93,20 @@ function pnBadge(pn: string | null) {
   );
 }
 
+const PAGE_SIZE = 20;
+
 export default function HistoryPage() {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [filterCls, setFilterCls] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [deleting, setDeleting] = useState<number | null>(null);
 
-  useEffect(() => {
-    getHistory(50)
+  const fetchData = useCallback(() => {
+    setLoading(true);
+    getHistory(200)
       .then((data) => {
         setEntries(data.history);
         setLoading(false);
@@ -93,12 +117,42 @@ export default function HistoryPage() {
       });
   }, []);
 
+  useEffect(() => { fetchData(); }, [fetchData]);
+
+  const filtered = entries.filter((e) => {
+    if (filterCls !== "ALL" && e.classification !== filterCls) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const match =
+        (e.filename || "").toLowerCase().includes(q) ||
+        (e.txn_id || "").toLowerCase().includes(q) ||
+        (e.classification || "").toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   const successCount = entries.filter(
     (e) =>
       e.classification?.toUpperCase().includes("SUCCESS") ||
       e.classification?.toUpperCase().includes("NORMAL_USER")
   ).length;
   const failCount = entries.length - successCount;
+
+  const handleDelete = async (id: number) => {
+    if (!confirm(`#${id} kaydını silmek istediğinize emin misiniz?`)) return;
+    setDeleting(id);
+    try {
+      await deleteHistory(id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+    } catch {
+      alert("Silme başarısız.");
+    }
+    setDeleting(null);
+  };
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
@@ -142,6 +196,29 @@ export default function HistoryPage() {
         </div>
       )}
 
+      {/* Filter Panel */}
+      {!loading && !error && entries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-4 bg-[var(--bg-secondary)] border border-gray-700 rounded-xl px-4 py-3">
+          <select
+            value={filterCls}
+            onChange={(e) => { setFilterCls(e.target.value); setPage(1); }}
+            className="bg-[var(--bg-card)] border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-blue-500"
+          >
+            {CLASSIFICATIONS.map((c) => (
+              <option key={c} value={c}>{c === "ALL" ? "Tüm Sınıflar" : c}</option>
+            ))}
+          </select>
+          <input
+            type="text"
+            placeholder="Dosya, txnId veya sınıf ara..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="flex-1 min-w-[200px] bg-[var(--bg-card)] border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+          />
+          <span className="text-xs text-gray-500">{filtered.length} sonuç</span>
+        </div>
+      )}
+
       {/* Loading */}
       {loading && (
         <div className="text-center py-20">
@@ -182,7 +259,7 @@ export default function HistoryPage() {
       )}
 
       {/* History Table */}
-      {!loading && !error && entries.length > 0 && (
+      {!loading && !error && filtered.length > 0 && (
         <div className="bg-[var(--bg-secondary)] rounded-xl border border-gray-700 overflow-hidden">
           {/* Table Header */}
           <div className="grid grid-cols-12 gap-2 px-4 py-3 bg-[var(--bg-card)] border-b border-gray-700 text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -193,19 +270,21 @@ export default function HistoryPage() {
             <div className="col-span-2">Sınıflandırma</div>
             <div className="col-span-1">PN</div>
             <div className="col-span-1">Event</div>
-            <div className="col-span-1">Mod</div>
+            <div className="col-span-1"></div>
           </div>
 
           {/* Table Rows */}
           <div className="divide-y divide-gray-700/50">
-            {entries.map((entry) => (
+            {paginated.map((entry) => (
               <div
                 key={entry.id}
-                className="grid grid-cols-12 gap-2 px-4 py-3 hover:bg-[var(--bg-card)]/50 transition-colors items-center"
+                className="grid grid-cols-12 gap-2 px-4 py-3 hover:bg-[var(--bg-card)]/50 transition-colors items-center group"
               >
                 {/* ID */}
-                <div className="col-span-1 text-gray-600 text-sm font-mono">
-                  {entry.id}
+                <div className="col-span-1">
+                  <Link href={`/analysis/${entry.id}`} className="text-blue-400 hover:text-blue-300 text-sm font-mono hover:underline">
+                    #{entry.id}
+                  </Link>
                 </div>
 
                 {/* Date */}
@@ -254,11 +333,16 @@ export default function HistoryPage() {
                   {entry.event_count || 0}
                 </div>
 
-                {/* Mode */}
-                <div className="col-span-1">
-                  <span className="px-2 py-0.5 text-xs rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400">
-                    {entry.mode}
-                  </span>
+                {/* Delete */}
+                <div className="col-span-1 flex justify-end">
+                  <button
+                    onClick={() => handleDelete(entry.id)}
+                    disabled={deleting === entry.id}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity px-2 py-1 text-xs text-red-400 hover:bg-red-500/10 rounded"
+                    title="Sil"
+                  >
+                    {deleting === entry.id ? "..." : "🗑"}
+                  </button>
                 </div>
               </div>
             ))}
@@ -266,10 +350,33 @@ export default function HistoryPage() {
         </div>
       )}
 
+      {/* Pagination */}
+      {!loading && !error && totalPages > 1 && (
+        <div className="flex items-center justify-center gap-2 mt-4">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page === 1}
+            className="px-3 py-1.5 text-sm bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-gray-300 disabled:opacity-30 hover:border-blue-500/50 transition-colors"
+          >
+            ← Önceki
+          </button>
+          <span className="text-sm text-gray-400">
+            {page} / {totalPages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page === totalPages}
+            className="px-3 py-1.5 text-sm bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-gray-300 disabled:opacity-30 hover:border-blue-500/50 transition-colors"
+          >
+            Sonraki →
+          </button>
+        </div>
+      )}
+
       {/* Summary Note */}
       {!loading && !error && entries.length > 0 && (
         <div className="mt-4 text-center text-xs text-gray-600">
-          Son {entries.length} analiz kaydı gösteriliyor • SQLite (WAL modu) ile
+          {filtered.length} / {entries.length} analiz kaydı gösteriliyor • SQLite (WAL modu) ile
           kalıcı depolama
         </div>
       )}

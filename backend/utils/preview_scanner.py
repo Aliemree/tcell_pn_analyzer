@@ -48,19 +48,37 @@ class PreviewScanResult:
 
 
 # ── Compiled Patterns ──────────────────────────────────────
-# Identifiers — only match real txnId values (skip txnId:{} and txnId=,)
-_TXN_RE = re.compile(r"txn[Ii]d[\s=:]+([A-Za-z0-9][A-Za-z0-9_\-]{4,25})", re.IGNORECASE)
-# iOS VoIP txnId in JSON: "t": 0iN37-149 (within VCIT/VCU messages)
-_IOS_TXN_RE = re.compile(r'"m":\s*(?:VCIT|VCU).*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{4,25})', re.IGNORECASE)
+# ── VoIP PN TxnID detection (ONLY VoIP-related identifiers) ──
 
-# Lines containing these keywords are NOT VoIP txnIds — skip them
-_TXN_EXCLUDE_RE = re.compile(
-    r"Discovery:\s*Send\s*Request|"
-    r"HTTP/|GET\s+/|POST\s+/|PUT\s+/|DELETE\s+/|"
-    r"msgType:\s*T\b|"
-    r"msgType:\s*M\b",
+# iOS VoIP txnId: only from VCIT/VCU messages — "m": VCIT, "t": <txnId>
+# The "m" and "t" fields can appear in any order within the JSON-like line
+_IOS_VCIT_RE = re.compile(
+    r'"m":\s*(?:VCIT|VCU).*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{3,25})',
     re.IGNORECASE,
 )
+# Reverse order: "t": <txnId> ... "m": VCIT
+_IOS_VCIT_REV_RE = re.compile(
+    r'"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{3,25}).*?"m":\s*(?:VCIT|VCU)',
+    re.IGNORECASE,
+)
+# iOS VoIP PN payload line: [CallModule][VoIP PN] - Remote notification received for P2P - Payload: [..., "t": <txnId>, ...]
+_IOS_VOIP_PN_RE = re.compile(
+    r'VoIP\s+PN.*?Payload.*?"t":\s*([A-Za-z0-9][A-Za-z0-9_\-]{3,25})',
+    re.IGNORECASE,
+)
+
+# Android VoIP PN: uses callId (UUID) from VoipPnFetcher
+_ANDROID_VOIP_CALLID_RE = re.compile(
+    r'VoipPnFetcher\s+(?:new call added to queue|Processing|processing bg incoming call with callId):\s*'
+    r'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})',
+    re.IGNORECASE,
+)
+# Android VoIP PN: incoming call voip pn line (no callId on same line, but marks a VoIP PN event)
+_ANDROID_VOIP_PN_RE = re.compile(
+    r'incoming\s+call\s+voip\s+pn',
+    re.IGNORECASE,
+)
+
 _CALL_ID_RE = re.compile(
     r"callId[\s=:]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     re.IGNORECASE,
@@ -151,14 +169,24 @@ def scan_content(content: str) -> PreviewScanResult:
     step = 1 if len(lines) < 50000 else max(1, len(lines) // 50000)
 
     for i, line in enumerate(lines):
-        # ── TxnID: always scan every line, never sampled ──
-        if not _TXN_EXCLUDE_RE.search(line):
-            m = _TXN_RE.search(line)
+        # ── VoIP TxnID: always scan every line, never sampled ──
+        # iOS: VCIT/VCU messages contain the VoIP PN txnId
+        m = _IOS_VCIT_RE.search(line)
+        if m:
+            txn_ids.add(m.group(1))
+        else:
+            m = _IOS_VCIT_REV_RE.search(line)
             if m:
                 txn_ids.add(m.group(1))
-            m2 = _IOS_TXN_RE.search(line)
-            if m2:
-                txn_ids.add(m2.group(1))
+            else:
+                m = _IOS_VOIP_PN_RE.search(line)
+                if m:
+                    txn_ids.add(m.group(1))
+
+        # Android: VoipPnFetcher callId is the VoIP PN identifier
+        m = _ANDROID_VOIP_CALLID_RE.search(line)
+        if m:
+            txn_ids.add(m.group(1))
 
         # ── Category counts & room names: sampled ─────────
         if i % step != 0:

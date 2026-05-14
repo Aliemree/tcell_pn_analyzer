@@ -72,6 +72,10 @@ def build_canonical_state(
             state.pn_state = PnState.INFERRED
             for dt in downstream_found:
                 _record("pn_state", ids_by_type.get(dt, []))
+        elif "CALL_INITIATE" in types:
+            # No PN but CALL_INITIATE present → outgoing call
+            state.pn_state = PnState.OUTGOING
+            _record("pn_state", ids_by_type.get("CALL_INITIATE", []))
         elif "MISSED_CALL_PN" in types:
             state.pn_state = PnState.NOT_FOUND
             _record("pn_state", ids_by_type.get("MISSED_CALL_PN", []))

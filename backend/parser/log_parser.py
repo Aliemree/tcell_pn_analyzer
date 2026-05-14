@@ -31,25 +31,37 @@ def extract_from_zip(data: bytes) -> list[tuple[str, str]]:
     """
     Extract log files from ZIP.
     Returns list of (filename, content) tuples.
+    Only processes ApplicationLogs and AndroidAppLogs files (main VoIP log files).
     """
+    # Allowed filename patterns (case-insensitive base name check)
+    _ALLOWED_BASENAMES = ("applicationlogs", "androidapplogs")
+
     results: list[tuple[str, str]] = []
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         for name in zf.namelist():
             lower = name.lower()
-            # Only process text/log files, skip directories and hidden files
-            if (
-                lower.endswith((".txt", ".log", ".csv"))
-                and not name.startswith("__MACOSX")
-                and not name.startswith(".")
-            ):
-                raw = zf.read(name)
-                # Try UTF-8, fallback to latin-1
-                try:
-                    text = raw.decode("utf-8")
-                except UnicodeDecodeError:
-                    text = raw.decode("latin-1")
-                if text.strip():
-                    results.append((name, text))
+            basename = lower.rsplit("/", 1)[-1]  # handle paths inside zip
+
+            # Only process ApplicationLogs*.txt or AndroidAppLogs*.txt
+            if not basename.endswith(".txt"):
+                continue
+            if name.startswith("__MACOSX") or name.startswith("."):
+                continue
+
+            # Check if the file is one of the allowed log types
+            stem = basename.replace(".txt", "")
+            is_allowed = any(stem.startswith(allowed) for allowed in _ALLOWED_BASENAMES)
+            if not is_allowed:
+                continue
+
+            raw = zf.read(name)
+            # Try UTF-8, fallback to latin-1
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = raw.decode("latin-1")
+            if text.strip():
+                results.append((name, text))
     return results
 
 

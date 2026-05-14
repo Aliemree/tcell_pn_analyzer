@@ -164,6 +164,7 @@ class PnState(str, Enum):
     RECEIVED = "RECEIVED"
     INFERRED = "INFERRED"
     NOT_FOUND = "NOT_FOUND"
+    OUTGOING = "N/A (Outgoing Call)"
     UNKNOWN = "UNKNOWN"
 
 
@@ -291,6 +292,15 @@ class AnalysisResult(BaseModel):
     final_state: Optional[str] = None
     structured_report: Optional[str] = None
     secondary_issues: list[str] = []
+    # B Client (log owner) and A Client (remote party)
+    caller_msisdn: Optional[str] = None      # B client - dosyanın sahibi
+    callee_msisdn: Optional[str] = None      # A client - karşı taraf
+    call_direction: Optional[str] = None     # "outgoing" | "incoming"
+    call_resume_count: int = 0               # Number of resume events during call
+    # Phase 5-7: Consistency, Confidence, Actions
+    consistency: Optional["ConsistencyResult"] = None
+    confidence: Optional["ConfidenceBreakdown"] = None
+    action_items: list["ActionItem"] = []
 
 
 class AnalyzeRequest(BaseModel):
@@ -384,6 +394,7 @@ class FilePreviewInfo(BaseModel):
     file_type: str  # "txt", "log", "unsupported"
     size_bytes: int = 0
     is_supported: bool = True
+    is_call_relevant: bool = False  # True only for VoIP call log files
     skip_reason: Optional[str] = None
     detected_platform: Optional[str] = None
     estimated_line_count: int = 0
@@ -475,3 +486,103 @@ class CriticalScanResponse(BaseModel):
     top_issues: list[str] = []
     critical_cases: list[CriticalCase] = []
     error: Optional[str] = None
+
+
+# ── Consistency Checker Models (Phase 5) ────────────────────
+
+class ConflictDetail(BaseModel):
+    """A single detected conflict between analysis fields."""
+    rule_id: str
+    description: str
+    field_a: str
+    value_a: str
+    field_b: str
+    value_b: str
+    severity: str = "warning"  # error, warning
+    resolution: str = ""
+
+
+class AutoCorrection(BaseModel):
+    """An auto-correction applied to resolve a conflict."""
+    field: str
+    old_value: str
+    new_value: str
+    reason: str
+
+
+class ConsistencyResult(BaseModel):
+    """Result of consistency check on analysis."""
+    is_consistent: bool = True
+    detected_conflicts: list[ConflictDetail] = []
+    auto_corrected_fields: list[AutoCorrection] = []
+    warnings: list[str] = []
+    final_safe_classification: Optional[str] = None
+
+
+# ── Confidence Score Models (Phase 6) ───────────────────────
+
+class ConfidenceBreakdown(BaseModel):
+    """Detailed breakdown of confidence score components."""
+    total_score: float = 0.0
+    evidence_score: float = 0.0
+    state_completeness_score: float = 0.0
+    consistency_score: float = 0.0
+    pattern_match_score: float = 0.0
+    context_coverage_score: float = 0.0
+    explanation: str = ""
+    limiting_factors: list[str] = []
+
+
+# ── Action Plan Models (Phase 7) ────────────────────────────
+
+class ActionItem(BaseModel):
+    """A recommended action for resolving the issue."""
+    action_title: str
+    who_should_check: str  # Mobile Dev / Backend Dev / Network Team / Support / User
+    priority: str = "medium"  # critical / high / medium / low
+    explanation: str = ""
+    concrete_next_step: str = ""
+
+
+# ── Session Summary (Phase 9) ──────────────────────────────
+
+class SessionSummary(BaseModel):
+    """Short summary of a call session."""
+    session_id: str
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    event_count: int = 0
+    classification: str = "UNKNOWN_FAILURE"
+    severity: str = "medium"
+    confidence: float = 0.0
+    identifiers: Optional[RelatedIdentifiers] = None
+    is_critical: bool = False
+
+
+class FullScanResponse(BaseModel):
+    """Response for /api/scan-all."""
+    success: bool
+    detected_call_sessions: int = 0
+    sessions: list[SessionSummary] = []
+    success_count: int = 0
+    failure_count: int = 0
+    root_cause_distribution: dict = {}
+    error: Optional[str] = None
+
+
+class DashboardResponse(BaseModel):
+    """Response for /api/dashboard."""
+    total_analyses: int = 0
+    last_7_days_analyses: int = 0
+    critical_cases_count: int = 0
+    pn_problem_count: int = 0
+    xmpp_problem_count: int = 0
+    ice_media_problem_count: int = 0
+    crash_count: int = 0
+    average_confidence: float = 0.0
+    recent_analyses: list[HistoryEntry] = []
+    top_root_causes: list[dict] = []
+
+
+# Rebuild forward references
+AnalysisResult.model_rebuild()

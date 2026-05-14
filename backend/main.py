@@ -6,11 +6,12 @@ FastAPI application entry point.
 from __future__ import annotations
 
 import os
+import re as _re
 import sys
 import tempfile
 from typing import Optional
 
-from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -21,6 +22,9 @@ from models.schemas import (
     AnalysisResult, AnalyzeCaseResponse, AnalyzeRequest, AnalyzeTxnRequest,
     Classification, EventType, HistoryEntry, TxnAnalysisResponse, UploadResponse,
     UploadPreviewResponse, FilePreviewInfo,
+    ConfidenceBreakdown, ConsistencyResult, ActionItem, EvidenceLine,
+    CriticalCase, CriticalScanResponse, SessionSummary, FullScanResponse,
+    DashboardResponse,
 )
 from parser.log_parser import detect_platform, extract_from_zip, parse_log_content
 from utils.zip_handler import extract_zip_safe, get_supported_files
@@ -40,6 +44,14 @@ from utils.enriched_event_builder import enrich_events
 from canonical.state_builder import build_canonical_state
 from canonical.state_classifier import classify_from_state
 from canonical.summary_generator import generate_technical_summary, generate_user_summary
+from canonical.consistency_checker import check_consistency
+from canonical.confidence_calculator import calculate_confidence
+from canonical.action_plan_generator import generate_action_plan
+from canonical.critical_detector import detect_critical_issues
+from report.generator import (
+    generate_executive_summary, generate_technical_report,
+    generate_evidence_csv, generate_evidence_json,
+)
 
 # Event types that indicate an actual call (vs background XMPP keepalive)
 _CALL_INDICATOR_EVENTS = {
@@ -68,6 +80,337 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _extract_msisdn_from_filename(filename: str) -> Optional[str]:
+    m = _re.match(r"(\d{10,12})", os.path.basename(filename))
+    return m.group(1) if m else None
+
+
+def _extract_b_client_from_content(content: str) -> Optional[str]:
+    """Extract B client (log owner) MSISDN from raw log content.
+    Scans registration and connection lines that identify the device owner.
+    """
+    # iOS: myJid is: 905366555440@tims.turkcell.com.tr (most reliable for iOS)
+    m = _re.search(r"myJid\s+is:\s*(\d{10,12})@", content)
+    if m:
+        return m.group(1)
+    # Android: SendRegisterInteractor registerUser(905012794285
+    m = _re.search(r"registerUser\((\d{10,12})", content)
+    if m:
+        return m.group(1)
+    # Android: RegistrationPresenter msisdn : 905012794285
+    m = _re.search(r"RegistrationPresenter.*msisdn\s*:\s*(\d{10,12})", content)
+    if m:
+        return m.group(1)
+    # Android: RegisterPhoneVM simCardPhoneNumber: +905012794285
+    m = _re.search(r"simCardPhoneNumber:\s*\+?(\d{10,12})", content)
+    if m:
+        return m.group(1)
+    # Android: participants= [Participant[jid=905313185623@tims...
+    # This is the B client (device owner) when it's an incoming call
+    # Disambiguate: B client is in participants but NOT in callInitiator
+    participants = set(_re.findall(r"participants=\s*\[Participant\[jid=(\d{10,12})@", content))
+    initiators = set(_re.findall(r"callInitiator=\s*Participant\[jid=(\d{10,12})@", content))
+    b_candidates = participants - initiators
+    if b_candidates:
+        return b_candidates.pop()
+    # If all participants are also initiators, try handleInitiate exclusion
+    incoming_callers = set(_re.findall(r"handleInitiate.*from:\s*(\d{10,12})@", content))
+    b_candidates = participants - incoming_callers
+    if b_candidates:
+        return b_candidates.pop()
+    # Last resort: first participant
+    if participants:
+        return participants.pop()
+    return None
+
+
+def _extract_remote_party(session, b_client: Optional[str] = None) -> tuple[Optional[str], Optional[str]]:
+    """Extract A client (remote party) msisdn and call direction from session events.
+    Works for both Android and iOS logs.
+    b_client is used to exclude the device owner from callee detection.
+    """
+    callee = None
+    direction = None
+
+    for ev in session.events:
+        meta = ev.metadata
+        raw = ev.raw_line
+
+        # ── Direction Detection ──
+        if not direction:
+            # Android: CallHistoryManager direction (1=outgoing, 2=incoming, 0=check call_status)
+            d = meta.get("direction")
+            if d == "1" or d == 1:
+                direction = "outgoing"
+            elif d == "2" or d == 2:
+                direction = "incoming"
+            elif d == "0" or d == 0:
+                # direction=0 means check call_status field
+                cs = meta.get("call_status", "").lower()
+                if cs == "incoming":
+                    direction = "incoming"
+                elif cs == "outgoing":
+                    direction = "outgoing"
+
+        if not direction:
+            # Android: CALL_INITIATE with from_jid means incoming (someone initiated TO us)
+            if ev.event_type.value == "CALL_INITIATE" and meta.get("from_jid"):
+                direction = "incoming"
+
+        if not direction:
+            # Android: P2PCallManager setCallState
+            if "setCallState as OUTGOING" in raw:
+                direction = "outgoing"
+            elif "setCallState as INCOMING" in raw:
+                direction = "incoming"
+
+        if not direction:
+            # iOS: [CallModule][Storage] - Inserting new session for incoming/outgoing call
+            if "session for incoming call" in raw.lower():
+                direction = "incoming"
+            elif "session for outgoing call" in raw.lower():
+                direction = "outgoing"
+
+        if not direction:
+            # iOS: ShowStartCallAction is Called for IncomingCall / OutgoingCall
+            if "ShowStartCallAction" in raw:
+                if "IncomingCall" in raw:
+                    direction = "incoming"
+                elif "OutgoingCall" in raw:
+                    direction = "outgoing"
+
+        if not direction:
+            # iOS: Setup Time - ... for incoming/outgoing took
+            m_dir = _re.search(r"Setup\s+Time.*for\s+(incoming|outgoing)\s+took", raw, _re.IGNORECASE)
+            if m_dir:
+                direction = m_dir.group(1).lower()
+
+        # ── Callee (A Client) Detection ──
+        if not callee:
+            # Android: to_jid from metadata (outgoing call target)
+            jid = meta.get("to_jid")
+            if jid:
+                m = _re.match(r"(\d{10,12})@", jid)
+                if m:
+                    callee = m.group(1)
+
+        if not callee:
+            # Android: from_jid from metadata (incoming call source)
+            jid = meta.get("from_jid")
+            if jid:
+                m = _re.match(r"(\d{10,12})@", jid)
+                if m:
+                    callee = m.group(1)
+
+        if not callee:
+            # Android: callInitiator= Participant[jid=@tims...
+            m = _re.search(r"callInitiator=\s*Participant\[jid=(\d{10,12})@", raw)
+            if m:
+                callee = m.group(1)
+
+        if not callee:
+            # Android: IncomingCallNotificationGenerator for jid: @
+            m = _re.search(r"(?:IncomingCallNotification|showIncomingCall).*jid:\s*(\d{10,12})@", raw)
+            if m:
+                callee = m.group(1)
+
+        if not callee:
+            # Android: CallHistoryManager rawNumber
+            m = _re.search(r"rawNumber:\s*\+?(\d{10,12})", raw)
+            if m:
+                callee = m.group(1)
+
+        if not callee:
+            # iOS: [CallModule][Message] - Initiate Message received from: @tims...
+            m = _re.search(r"Initiate\s+[Mm]essage\s+(?:received\s+from|sent\s+to):\s*(\d{10,12})@", raw)
+            if m:
+                callee = m.group(1)
+
+        if not callee:
+            # iOS: bipRoomName contains initiator msisdn as prefix
+            m = _re.search(r"bipRoomName.*?(\d{10,12})_[a-f0-9\-]+_call", raw)
+            if m and m.group(1) != b_client:
+                callee = m.group(1)
+
+        if not callee:
+            # iOS: JitsiConference "Will start/stop P2P with: 905XXXXXXXXX_uuid_call@conference"
+            m = _re.search(r"P2P with:\s*(\d{10,12})_[a-f0-9\-]+_call@", raw)
+            if m and m.group(1) != b_client:
+                callee = m.group(1)
+
+        if not callee:
+            # iOS: [CallModule][Message] - Terminate/Initiate message ... from: 905XX@tims
+            m = _re.search(r"\[CallModule\]\[Message\].*(?:from|to):\s*(\d{10,12})@", raw)
+            if m and m.group(1) != b_client:
+                callee = m.group(1)
+
+        if not callee:
+            # iOS: recipientJid: 905XXXXXXXXX@tims
+            m = _re.search(r"recipientJid:\s*(\d{10,12})@", raw)
+            if m and m.group(1) != b_client:
+                callee = m.group(1)
+
+        if not callee:
+            # Android: P2PCallManager handleInitiate, from: @tims...
+            m = _re.search(r"handleInitiate.*from:\s*(\d{10,12})@", raw)
+            if m:
+                callee = m.group(1)
+
+        if callee and direction:
+            break
+
+    # If callee matches B client, it's wrong — search again excluding it
+    if callee and b_client and callee == b_client:
+        callee = None
+        for ev in session.events:
+            raw = ev.raw_line
+            meta = ev.metadata
+            # Try all callee patterns again, skip if matches b_client
+            candidates = []
+            jid = meta.get("to_jid") or meta.get("from_jid") or ""
+            m = _re.match(r"(\d{10,12})@", jid)
+            if m and m.group(1) != b_client:
+                candidates.append(m.group(1))
+            for pat in [
+                r"callInitiator=\s*Participant\[jid=(\d{10,12})@",
+                r"(?:IncomingCallNotification|showIncomingCall).*jid:\s*(\d{10,12})@",
+                r"rawNumber:\s*\+?(\d{10,12})",
+                r"handleInitiate.*from:\s*(\d{10,12})@",
+                r"Initiate\s+[Mm]essage\s+(?:received\s+from|sent\s+to):\s*(\d{10,12})@",
+                r"\[CallModule\]\[Message\].*(?:from|to):\s*(\d{10,12})@",
+                r"recipientJid:\s*(\d{10,12})@",
+                r"P2P with:\s*(\d{10,12})_[a-f0-9\-]+_call@",
+                r"bipRoomName.*?(\d{10,12})_[a-f0-9\-]+_call",
+            ]:
+                for match in _re.finditer(pat, raw):
+                    if match.group(1) != b_client:
+                        candidates.append(match.group(1))
+            if candidates:
+                callee = candidates[0]
+                break
+
+    return callee, direction
+
+
+def _count_call_resumes(session) -> int:
+    """Count how many times the app was resumed (background→foreground) during this call session.
+    Works for both Android and iOS.
+    """
+    count = 0
+    for ev in session.events:
+        raw = ev.raw_line
+        # Android: JitsiActivity onResume (call screen resumed)
+        if "JitsiActivity onResume" in raw:
+            count += 1
+        # Android: XmppConnectionManager "Calling from : onResume"
+        elif "Calling from : onResume" in raw:
+            count += 1
+        # Android: VoIPSDK appState changed to: active (from background)
+        elif "appState changed to: active" in raw:
+            count += 1
+        # iOS: applicationDidBecomeActive during call
+        elif "applicationDidBecomeActive" in raw:
+            count += 1
+        # iOS: CallModule resumeCall or similar
+        elif "[CallModule]" in raw and "resume" in raw.lower():
+            count += 1
+    # First "resume" is the initial activation, not a background→foreground cycle
+    # Subtract 1 if count > 0 to get actual re-activations
+    return max(0, count - 1)
+
+
+def _extract_room_name_from_session(session) -> Optional[str]:
+    """Extract room/conference name from session events.
+    For iOS, bipRoomName is the primary source. For Android, it falls back to metadata.
+    """
+    # First check session-level room_name (Android typically has this)
+    if session.room_name:
+        return session.room_name
+    # Scan events for bipRoomName or conference room patterns
+    for ev in session.events:
+        raw = ev.raw_line
+        # iOS: "bipRoomName" : "905395952726_2a2d498b-f8fa-410b-8d15-16b377b75712_call"
+        m = _re.search(r'"?bipRoomName"?\s*[=:]\s*"?(\d{10,12}_[a-f0-9\-]+_call)"?', raw)
+        if m:
+            return m.group(1)
+        # iOS: JitsiConference Will start/stop P2P with: xxx_call@conference.meet.bip.com
+        m = _re.search(r"P2P with:\s*(\d{10,12}_[a-f0-9\-]+_call)@", raw)
+        if m:
+            return m.group(1)
+        # iOS: ChatRoom.js do leave xxx_call@conference
+        m = _re.search(r"do leave\s+(\d{10,12}_[a-f0-9\-]+_call)@", raw)
+        if m:
+            return m.group(1)
+        # Android: roomName in raw
+        m = _re.search(r"roomName:\s*([a-f0-9\-]{36})", raw)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _extract_a_client_from_content(content: str, b_client: Optional[str] = None) -> Optional[str]:
+    """Extract A client (remote party) MSISDN from full log content.
+    Used as fallback when session-level extraction fails (common in iOS).
+    Prioritizes call-specific patterns over general contact patterns.
+    """
+    candidates = []
+    # iOS/Android: callInitiator
+    for m in _re.finditer(r"callInitiator=\s*Participant\[jid=(\d{10,12})@", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        # Most frequent is the primary A client
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+    
+    # iOS: Initiate Message received from / sent to
+    candidates = []
+    for m in _re.finditer(r"Initiate\s+[Mm]essage\s+(?:received\s+from|sent\s+to):\s*(\d{10,12})@", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+
+    # iOS: [CallModule][Message] from/to
+    candidates = []
+    for m in _re.finditer(r"\[CallModule\]\[Message\].*(?:from|to):\s*(\d{10,12})@", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+
+    # Android: handleInitiate from
+    candidates = []
+    for m in _re.finditer(r"handleInitiate.*from:\s*(\d{10,12})@", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+
+    # Android: IncomingCallNotification jid
+    candidates = []
+    for m in _re.finditer(r"(?:IncomingCallNotification|showIncomingCall).*jid:\s*(\d{10,12})@", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+
+    # bipRoomName (exclude B client)
+    candidates = []
+    for m in _re.finditer(r"bipRoomName.*?(\d{10,12})_[a-f0-9\-]+_call", content):
+        if m.group(1) != b_client:
+            candidates.append(m.group(1))
+    if candidates:
+        from collections import Counter
+        return Counter(candidates).most_common(1)[0][0]
+
+    return None
 
 
 def _analyze_log(
@@ -104,6 +447,13 @@ def _analyze_log(
         if any(ev.event_type in _CALL_INDICATOR_EVENTS for ev in s.events)
     ]
 
+    # 4.6. Extract B client MSISDN from full content (device owner)
+    b_client_msisdn = _extract_b_client_from_content(content)
+
+    # 4.7. Extract A client (remote party) from full content as fallback
+    # Some iOS sessions don't have enough events to identify the remote party
+    a_client_fallback = _extract_a_client_from_content(content, b_client_msisdn)
+
     # 5. Analyze each session
     results: list[AnalysisResult] = []
     for session in sessions:
@@ -128,10 +478,55 @@ def _analyze_log(
             classification = canonical_classification
             root_cause = canonical_result.explanation
 
+        # ── Consistency check (Phase 5) ──
+        high_severity_events = [e for e in enriched if e.severity in ("high", "critical")]
+        evidence_count = len(high_severity_events)
+        call_event_count = len(session.events)
+        consistency = check_consistency(
+            canonical_state, classification.value, evidence_count, call_event_count
+        )
+
+        # ── Confidence score (Phase 6) ──
+        # Convert enriched events to EvidenceLine for the calculator
+        evidence_lines = [
+            EvidenceLine(
+                event_id=e.id,
+                importance="critical" if e.severity == "critical" else "high",
+                timestamp=e.timestamp,
+                event_type=e.event_type.value,
+                source_file=e.source_file,
+                line_number=e.line_number,
+                matched_pattern=e.matched_pattern_name,
+                explanation=e.explanation or "",
+                category=e.event_category,
+            )
+            for e in high_severity_events
+        ]
+        confidence = calculate_confidence(
+            canonical_state, evidence_lines, consistency, classification.value, call_event_count
+        )
+
+        # ── Action plan (Phase 7) ──
+        actions = generate_action_plan(classification.value, canonical_state, evidence_count)
+
+        # ── Extract caller/callee info ──
+        caller_msisdn = _extract_msisdn_from_filename(filename)
+        if not caller_msisdn:
+            caller_msisdn = b_client_msisdn
+        callee_msisdn, call_direction = _extract_remote_party(session, b_client=b_client_msisdn)
+        if not callee_msisdn:
+            callee_msisdn = a_client_fallback
+
+        # ── Call resume count ──
+        resume_count = _count_call_resumes(session)
+
+        # ── Room name ──
+        room_name = _extract_room_name_from_session(session)
+
         # Build result
         result = AnalysisResult(
             call_id=session.call_id,
-            room_name=session.room_name,
+            room_name=room_name,
             classification=classification,
             root_cause=root_cause,
             timeline=timeline,
@@ -145,6 +540,13 @@ def _analyze_log(
             ice_status=canonical_state.ice_state.value,
             final_state=canonical_state.termination_state.value,
             secondary_issues=canonical_result.secondary_issues,
+            caller_msisdn=caller_msisdn,
+            callee_msisdn=callee_msisdn,
+            call_direction=call_direction,
+            call_resume_count=resume_count,
+            consistency=consistency,
+            confidence=confidence,
+            action_items=actions,
         )
 
         # Generate explanation + structured report
@@ -216,6 +618,14 @@ async def preview_upload(file: UploadFile = File(...)):
         total_size_bytes=len(raw_data),
     )
 
+    # Helper: determine if a file is relevant for VoIP call analysis
+    def _is_call_relevant_file(filename: str) -> bool:
+        """Only ApplicationLogs and AndroidAppLogs contain VoIP call data."""
+        basename = os.path.basename(filename).lower()
+        return any(basename.startswith(prefix) for prefix in (
+            "applicationlogs", "androidapplogs",
+        ))
+
     try:
         if is_zip:
             extraction = extract_zip_safe(raw_data)
@@ -229,11 +639,13 @@ async def preview_upload(file: UploadFile = File(...)):
             combined_lines = 0
             all_platforms = []
             for ef in extraction.files:
+                call_relevant = _is_call_relevant_file(ef.filename)
                 fi = FilePreviewInfo(
                     filename=ef.filename,
                     file_type="txt" if ef.is_supported else "unsupported",
                     size_bytes=ef.size,
                     is_supported=ef.is_supported,
+                    is_call_relevant=call_relevant,
                     skip_reason=ef.skip_reason,
                 )
                 if ef.is_supported and ef.content:
@@ -244,39 +656,40 @@ async def preview_upload(file: UploadFile = File(...)):
                     combined_lines += fi.estimated_line_count
                     all_platforms.append(pdet)
 
-                    # Scan content
-                    scan = scan_content(ef.content)
-                    response.detected_txn_ids_count += scan.txn_id_count
-                    response.detected_call_ids_count += scan.call_id_count
-                    response.detected_room_names_count += scan.room_name_count
-                    response.detected_jids_count += scan.jid_count
-                    response.pn_related_lines_count += scan.pn_lines
-                    response.xmpp_related_lines_count += scan.xmpp_lines
-                    response.ice_related_lines_count += scan.ice_lines
-                    response.crash_related_lines_count += scan.crash_lines
-                    response.network_related_lines_count += scan.network_lines
-                    response.call_related_lines_count += scan.call_lines
-                    response.possible_call_sessions_count += scan.estimated_sessions
-                    if scan.pii_detected:
-                        response.pii_detected = True
-                    # Timestamp range
-                    if scan.min_timestamp and (not response.min_timestamp or scan.min_timestamp < response.min_timestamp):
-                        response.min_timestamp = scan.min_timestamp
-                    if scan.max_timestamp and (not response.max_timestamp or scan.max_timestamp > response.max_timestamp):
-                        response.max_timestamp = scan.max_timestamp
+                    # Only scan call-relevant files for TxnIDs/identifiers
+                    if call_relevant:
+                        scan = scan_content(ef.content)
+                        response.detected_txn_ids_count += scan.txn_id_count
+                        response.detected_call_ids_count += scan.call_id_count
+                        response.detected_room_names_count += scan.room_name_count
+                        response.detected_jids_count += scan.jid_count
+                        response.pn_related_lines_count += scan.pn_lines
+                        response.xmpp_related_lines_count += scan.xmpp_lines
+                        response.ice_related_lines_count += scan.ice_lines
+                        response.crash_related_lines_count += scan.crash_lines
+                        response.network_related_lines_count += scan.network_lines
+                        response.call_related_lines_count += scan.call_lines
+                        response.possible_call_sessions_count += scan.estimated_sessions
+                        if scan.pii_detected:
+                            response.pii_detected = True
+                        # Timestamp range
+                        if scan.min_timestamp and (not response.min_timestamp or scan.min_timestamp < response.min_timestamp):
+                            response.min_timestamp = scan.min_timestamp
+                        if scan.max_timestamp and (not response.max_timestamp or scan.max_timestamp > response.max_timestamp):
+                            response.max_timestamp = scan.max_timestamp
 
-                    # Persist actual identifier values into FilePreviewInfo
-                    fi.detected_txn_ids = scan.txn_ids
-                    fi.detected_call_ids = scan.call_ids_list
-                    fi.detected_room_names = scan.room_names_list
+                        # Persist actual identifier values into FilePreviewInfo
+                        fi.detected_txn_ids = scan.txn_ids
+                        fi.detected_call_ids = scan.call_ids_list
+                        fi.detected_room_names = scan.room_names_list
 
-                    # Accumulate unique txnIds for top-level response (capped at 50)
-                    for tid in scan.txn_ids:
-                        if tid not in response.detected_txn_ids:
-                            response.detected_txn_ids.append(tid)
-                    for cid in scan.call_ids_list:
-                        if cid not in response.detected_call_ids:
-                            response.detected_call_ids.append(cid)
+                        # Accumulate unique txnIds for top-level response (capped at 50)
+                        for tid in scan.txn_ids:
+                            if tid not in response.detected_txn_ids:
+                                response.detected_txn_ids.append(tid)
+                        for cid in scan.call_ids_list:
+                            if cid not in response.detected_call_ids:
+                                response.detected_call_ids.append(cid)
 
                 response.files.append(fi)
 
@@ -453,9 +866,9 @@ async def analyze_text(body: AnalyzeRequest):
 @app.post("/api/analyze-txn", response_model=TxnAnalysisResponse)
 async def analyze_txn(
     file: UploadFile = File(...),
-    txn_id: str = "",
-    start_time: Optional[str] = None,
-    end_time: Optional[str] = None,
+    txn_id: str = Form(""),
+    start_time: Optional[str] = Form(None),
+    end_time: Optional[str] = Form(None),
 ):
     """
     Analyze a log file focused on a specific txnId.
@@ -598,6 +1011,63 @@ async def analyze_case(
 
             # Persist to SQLite
             ar = result.get("analysis_result")
+
+            # ── Enrich analysis_result with caller/callee info ──
+            if ar:
+                # B client (log owner) from filename or content
+                b_client = _extract_msisdn_from_filename(file.filename or "")
+                if not b_client:
+                    b_client = _extract_b_client_from_content(content)
+                ar.caller_msisdn = b_client
+
+                # A client (remote party) — build a lightweight session for extraction
+                from models.schemas import CallSession as _CS, LogEvent as _LE
+                _mini_session = _CS(
+                    session_id="txn_enrich",
+                    call_id=ar.call_id,
+                    room_name=ar.room_name,
+                    events=[],
+                    platform=ar.platform,
+                )
+                # Re-parse context lines from result for direction/callee detection
+                _ctx_content = result.get("_context_content", "")
+                if _ctx_content:
+                    _, _parsed = parse_log_content(_ctx_content)
+                    _evts = extract_events(_parsed) if _parsed else []
+                    _mini_session.events = _evts
+                callee, direction = _extract_remote_party(_mini_session, b_client=b_client)
+                ar.callee_msisdn = callee
+                ar.call_direction = direction
+
+                # Fallback direction: VoIP PN received means incoming call
+                if not ar.call_direction:
+                    pn_st = result.get("pn_status", "")
+                    if pn_st in ("RECEIVED", "INFERRED"):
+                        ar.call_direction = "incoming"
+                    elif result.get("flow", {}).get("call_initiate") and not result.get("flow", {}).get("ringing"):
+                        ar.call_direction = "outgoing"
+
+                # Fallback callee from room_name (iOS room format: MSISDN_uuid_call)
+                if not ar.callee_msisdn and ar.room_name:
+                    _m = _re.match(r"(\d{10,12})_[a-f0-9\-]+_call", ar.room_name)
+                    if _m and _m.group(1) != b_client:
+                        ar.callee_msisdn = _m.group(1)
+
+                # Fallback callee from raw context content (iOS remoteJabberID, etc.)
+                if not ar.callee_msisdn and _ctx_content:
+                    for _pat in [
+                        r"remoteJabberID.*?(\d{10,12})@",
+                        r"jabberID:\s*(\d{10,12})@",
+                        r"remote\s+(?:party|msisdn|number).*?(\d{10,12})",
+                        r"Initiate\s+[Mm]essage\s+(?:received\s+from|sent\s+to):\s*(\d{10,12})@",
+                        r"\[CallModule\]\[Message\].*(?:from|to):\s*(\d{10,12})@",
+                        r"recipientJid:\s*(\d{10,12})@",
+                    ]:
+                        _cm = _re.search(_pat, _ctx_content, _re.IGNORECASE)
+                        if _cm and _cm.group(1) != b_client:
+                            ar.callee_msisdn = _cm.group(1)
+                            break
+
             history_id = save_result(
                 txn_id=txn_id,
                 filename=file.filename,
@@ -761,3 +1231,318 @@ async def export_results(req: ExportRequest):
     )
 
 
+# ── Scan Critical Cases ─────────────────────────────────────
+@app.post("/api/scan-critical", response_model=CriticalScanResponse)
+async def scan_critical(file: UploadFile = File(...)):
+    """
+    Scan a log file for critical cases. Analyzes all sessions and
+    returns those with critical/high severity issues.
+    """
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided")
+
+    raw_data = await file.read()
+    if len(raw_data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Maximum 50MB.")
+
+    filename = file.filename.lower()
+    if filename.endswith(".zip"):
+        extraction = extract_zip_safe(raw_data)
+        supported = get_supported_files(extraction)
+        if not supported:
+            return CriticalScanResponse(success=False, error="ZIP'te desteklenen dosya bulunamadı.")
+        content = "\n".join(text for _, text in supported)
+    else:
+        if is_null_or_corrupt(raw_data):
+            return CriticalScanResponse(success=False, error="Dosya bozuk veya boş.")
+        content = decode_content(raw_data)
+
+    try:
+        results = _analyze_log(content, filename=file.filename or "")
+        critical_cases: list[CriticalCase] = []
+        classification_counts: dict[str, int] = {}
+
+        for r in results:
+            cls_val = r.classification.value
+            classification_counts[cls_val] = classification_counts.get(cls_val, 0) + 1
+
+            # Build lightweight state for critical detection
+            from models.schemas import CanonicalAnalysisState, PnState, IceState
+            state = CanonicalAnalysisState(platform=r.platform)
+            _pn_map = {"RECEIVED": PnState.RECEIVED, "VoIP PN Received": PnState.RECEIVED,
+                       "INFERRED": PnState.INFERRED, "NOT_FOUND": PnState.NOT_FOUND,
+                       "Not Received": PnState.NOT_FOUND, "N/A (Outgoing Call)": PnState.OUTGOING}
+            state.pn_state = _pn_map.get(r.pn_status or "", PnState.UNKNOWN)
+            _ice_map = {"CONNECTED": IceState.CONNECTED, "FAILED": IceState.FAILED,
+                        "NOT_STARTED": IceState.NOT_STARTED, "CHECKING": IceState.CHECKING}
+            state.ice_state = _ice_map.get(r.ice_status or "", IceState.UNKNOWN)
+
+            case = detect_critical_issues(
+                state=state,
+                classification=cls_val,
+                confidence=0.0,
+                timestamp=r.timeline[0].timestamp if r.timeline else None,
+                source_file=file.filename,
+            )
+            if case:
+                critical_cases.append(case)
+
+        top_issues = sorted(classification_counts.keys(),
+                           key=lambda k: classification_counts[k], reverse=True)[:5]
+
+        return CriticalScanResponse(
+            success=True,
+            total_sessions=len(results),
+            critical_sessions=len(critical_cases),
+            grouped_by_classification=classification_counts,
+            top_issues=top_issues,
+            critical_cases=critical_cases,
+        )
+    except Exception as e:
+        return CriticalScanResponse(success=False, error=str(e))
+
+
+# ── Scan All Sessions ────────────────────────────────────────
+@app.post("/api/scan-all", response_model=FullScanResponse)
+async def scan_all(file: UploadFile = File(...)):
+    """Scan all call sessions in a log file."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided")
+
+    raw_data = await file.read()
+    if len(raw_data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Maximum 50MB.")
+
+    filename = file.filename.lower()
+    if filename.endswith(".zip"):
+        extraction = extract_zip_safe(raw_data)
+        supported = get_supported_files(extraction)
+        if not supported:
+            return FullScanResponse(success=False, error="ZIP'te desteklenen dosya bulunamadı.")
+        content = "\n".join(text for _, text in supported)
+    else:
+        if is_null_or_corrupt(raw_data):
+            return FullScanResponse(success=False, error="Dosya bozuk veya boş.")
+        content = decode_content(raw_data)
+
+    try:
+        results = _analyze_log(content, filename=file.filename or "")
+        sessions: list[SessionSummary] = []
+        success_count = 0
+        failure_count = 0
+        root_dist: dict[str, int] = {}
+
+        for i, r in enumerate(results):
+            cls_val = r.classification.value
+            root_dist[cls_val] = root_dist.get(cls_val, 0) + 1
+            is_success = cls_val in ("CALL_SUCCESS", "NORMAL_USER_TERMINATION")
+            if is_success:
+                success_count += 1
+            else:
+                failure_count += 1
+
+            sessions.append(SessionSummary(
+                session_id=f"session_{i+1}",
+                start_time=r.timeline[0].timestamp if r.timeline else None,
+                end_time=r.timeline[-1].timestamp if r.timeline else None,
+                event_count=r.event_count,
+                classification=cls_val,
+                severity="info" if is_success else "high",
+                confidence=0.0,
+                is_critical=not is_success,
+            ))
+
+        return FullScanResponse(
+            success=True,
+            detected_call_sessions=len(results),
+            sessions=sessions,
+            success_count=success_count,
+            failure_count=failure_count,
+            root_cause_distribution=root_dist,
+        )
+    except Exception as e:
+        return FullScanResponse(success=False, error=str(e))
+
+
+# ── Dashboard ────────────────────────────────────────────────
+@app.get("/api/dashboard", response_model=DashboardResponse)
+async def dashboard():
+    """Get dashboard statistics from analysis history."""
+    from datetime import datetime, timedelta
+    import sqlite3
+
+    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
+    if not os.path.exists(db_path):
+        return DashboardResponse()
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+
+    try:
+        total = conn.execute("SELECT COUNT(*) as c FROM analysis_history").fetchone()["c"]
+        week_ago = (datetime.now() - timedelta(days=7)).isoformat()
+        last7 = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE created_at >= ?", (week_ago,)
+        ).fetchone()["c"]
+
+        pn_count = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%PN%'"
+        ).fetchone()["c"]
+        xmpp_count = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%XMPP%'"
+        ).fetchone()["c"]
+        ice_media = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%ICE%' OR classification LIKE '%MEDIA%'"
+        ).fetchone()["c"]
+        crash_count = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%CRASH%'"
+        ).fetchone()["c"]
+        critical = conn.execute(
+            "SELECT COUNT(*) as c FROM analysis_history WHERE classification NOT IN ('CALL_SUCCESS', 'NORMAL_USER_TERMINATION') AND classification IS NOT NULL"
+        ).fetchone()["c"]
+
+        top_causes_rows = conn.execute(
+            "SELECT classification, COUNT(*) as cnt FROM analysis_history WHERE classification IS NOT NULL GROUP BY classification ORDER BY cnt DESC LIMIT 5"
+        ).fetchall()
+        top_root_causes = [{"classification": r["classification"], "count": r["cnt"]} for r in top_causes_rows]
+
+        recent_rows = conn.execute(
+            "SELECT id, created_at, txn_id, filename, mode, classification, pn_status, call_id, event_count, summary FROM analysis_history ORDER BY id DESC LIMIT 10"
+        ).fetchall()
+        recent = [HistoryEntry(**dict(r)) for r in recent_rows]
+
+        return DashboardResponse(
+            total_analyses=total,
+            last_7_days_analyses=last7,
+            critical_cases_count=critical,
+            pn_problem_count=pn_count,
+            xmpp_problem_count=xmpp_count,
+            ice_media_problem_count=ice_media,
+            crash_count=crash_count,
+            average_confidence=0.0,
+            recent_analyses=recent,
+            top_root_causes=top_root_causes,
+        )
+    finally:
+        conn.close()
+
+
+# ── History Filters ──────────────────────────────────────────
+@app.get("/api/history-filtered")
+async def history_filtered(
+    classification: Optional[str] = None,
+    severity: Optional[str] = None,
+    platform: Optional[str] = None,
+    txn_id: Optional[str] = None,
+    call_id: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    sort_by: str = "id",
+    sort_order: str = "desc",
+    limit: int = 50,
+    offset: int = 0,
+):
+    """Get history with filters and pagination."""
+    import sqlite3
+    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+
+    try:
+        conditions: list[str] = []
+        params: list = []
+
+        if classification:
+            conditions.append("classification = ?")
+            params.append(classification)
+        if txn_id:
+            conditions.append("txn_id LIKE ?")
+            params.append(f"%{txn_id}%")
+        if call_id:
+            conditions.append("call_id LIKE ?")
+            params.append(f"%{call_id}%")
+        if start_date:
+            conditions.append("created_at >= ?")
+            params.append(start_date)
+        if end_date:
+            conditions.append("created_at <= ?")
+            params.append(end_date)
+
+        where_clause = " AND ".join(conditions) if conditions else "1=1"
+        allowed_sorts = {"id", "created_at", "classification"}
+        sort_col = sort_by if sort_by in allowed_sorts else "id"
+        order = "ASC" if sort_order.lower() == "asc" else "DESC"
+
+        count_q = f"SELECT COUNT(*) as c FROM analysis_history WHERE {where_clause}"
+        total_count = conn.execute(count_q, params).fetchone()["c"]
+
+        query = f"""
+            SELECT id, created_at, txn_id, filename, mode, classification,
+                   pn_status, call_id, event_count, summary
+            FROM analysis_history
+            WHERE {where_clause}
+            ORDER BY {sort_col} {order}
+            LIMIT ? OFFSET ?
+        """
+        rows = conn.execute(query, params + [limit, offset]).fetchall()
+        history_list = [dict(r) for r in rows]
+
+        return {"history": history_list, "total_count": total_count, "limit": limit, "offset": offset}
+    finally:
+        conn.close()
+
+
+# ── History Delete ───────────────────────────────────────────
+@app.delete("/api/history/{history_id}")
+async def delete_history(history_id: int):
+    """Delete a history entry."""
+    import sqlite3
+    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.execute("DELETE FROM analysis_history WHERE id = ?", (history_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Not found")
+        return {"deleted": True}
+    finally:
+        conn.close()
+
+
+# ── Report Endpoints ─────────────────────────────────────────
+@app.get("/api/report/{analysis_id}/executive")
+async def report_executive(analysis_id: int):
+    """Generate executive summary report."""
+    row = get_result_by_id(analysis_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    result_json = row.get("result_json")
+    if not result_json:
+        raise HTTPException(status_code=404, detail="No detailed result stored")
+    result = AnalysisResult.model_validate_json(result_json)
+    actions = generate_action_plan(result.classification.value)
+    md = generate_executive_summary(result, actions=actions)
+    return {"format": "markdown", "content": md}
+
+
+@app.get("/api/report/{analysis_id}/technical")
+async def report_technical(analysis_id: int):
+    """Generate technical report."""
+    row = get_result_by_id(analysis_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    result_json = row.get("result_json")
+    if not result_json:
+        raise HTTPException(status_code=404, detail="No detailed result stored")
+    result = AnalysisResult.model_validate_json(result_json)
+    md = generate_technical_report(result)
+    return {"format": "markdown", "content": md}
+
+
+@app.get("/api/report/{analysis_id}/full")
+async def report_full(analysis_id: int):
+    """Export full analysis as JSON."""
+    row = get_result_by_id(analysis_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    return row

@@ -70,8 +70,14 @@ def _extract_line_ts(line: str) -> Optional[datetime]:
 
 # ── Identifier extraction from txnId context lines ─────────
 _CALLID_RE = re.compile(r'callId[:\s=]+([0-9a-fA-F-]{36})', re.IGNORECASE)
+# iOS PN payload uses "cid":"UUID" in JSON
+_CID_JSON_RE = re.compile(r'"cid"\s*:\s*"([0-9a-fA-F-]{36})"')
 _ROOMNAME_RE = re.compile(r'room(?:Name)?[:\s=]+(\S+?_call\b[,\s]?)', re.IGNORECASE)
+# iOS PN payload: "roomName":"..._call" in JSON
+_ROOMNAME_JSON_RE = re.compile(r'"roomName"\s*:\s*"([^"]+_call)"', re.IGNORECASE)
 _JID_RE = re.compile(r'jid[:\s=]+(\d{12})', re.IGNORECASE)
+# Android VoipPnFetcher: txnId IS the callId (UUID format)
+_UUID_RE = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
 
 
 def _extract_identifiers(lines: list[str]) -> dict:
@@ -80,9 +86,15 @@ def _extract_identifiers(lines: list[str]) -> dict:
     for line in lines:
         for m in _CALLID_RE.finditer(line):
             ids["call_ids"].add(m.group(1))
+        # iOS JSON payload: "cid":"UUID"
+        for m in _CID_JSON_RE.finditer(line):
+            ids["call_ids"].add(m.group(1))
         for m in _ROOMNAME_RE.finditer(line):
             val = m.group(1).rstrip(',').rstrip()
             ids["room_names"].add(val)
+        # iOS JSON payload: "roomName":"..._call"
+        for m in _ROOMNAME_JSON_RE.finditer(line):
+            ids["room_names"].add(m.group(1))
         for m in _JID_RE.finditer(line):
             ids["jids"].add(m.group(1))
     return ids
@@ -560,6 +572,23 @@ def analyze_by_txn(
     room_names = identifiers["room_names"]
     jids = identifiers["jids"]
 
+    # Android VoipPnFetcher: txnId itself IS the callId (UUID format)
+    if _UUID_RE.match(txn_id) and txn_id not in call_ids:
+        call_ids.add(txn_id)
+
+    # Also search nearby lines (±10 around txn_lines) for identifiers
+    # This catches callId/roomName on adjacent log lines
+    nearby_lines: list[str] = []
+    for idx in txn_line_indices:
+        start = max(0, idx - 10)
+        end = min(len(all_lines), idx + 11)
+        nearby_lines.extend(all_lines[start:end])
+    if nearby_lines:
+        nearby_ids = _extract_identifiers(nearby_lines)
+        call_ids.update(nearby_ids["call_ids"])
+        room_names.update(nearby_ids["room_names"])
+        jids.update(nearby_ids["jids"])
+
     # ── Step 3: Determine time window ──
     txn_timestamps = []
     for line in txn_lines:
@@ -634,7 +663,19 @@ def analyze_by_txn(
                 # Outside time window but matches txnId/callId directly
                 context_lines.append(line)
 
-    # ── Step 5: Parse context → events ──
+    # ── Step 5: Re-extract identifiers from full context ──
+    # Context lines may contain callId/roomName on lines that don't have txnId
+    if context_lines:
+        ctx_ids = _extract_identifiers(context_lines)
+        call_ids.update(ctx_ids["call_ids"])
+        room_names.update(ctx_ids["room_names"])
+        jids.update(ctx_ids["jids"])
+        # Remove txnId itself from call_ids if it was added as UUID but also
+        # a real callId was found (prefer the real one)
+        if _UUID_RE.match(txn_id) and len(call_ids) > 1:
+            call_ids.discard(txn_id)
+
+    # ── Step 6: Parse context → events ──
     context_content = "\n".join(context_lines)
     platform, parsed_lines = parse_log_content(context_content)
 
@@ -693,6 +734,10 @@ def analyze_by_txn(
         # Use the earliest event timestamp as proxy T0
         if session.events:
             pn_ts = _parse_ts(session.events[0].timestamp)
+
+    # Detect outgoing calls: no PN events but CALL_INITIATE present
+    if pn_status == "NOT_RECEIVED" and flow.get("call_initiate"):
+        pn_status = "N/A (Outgoing Call)"
 
     # ── Step 8: Build timeline relative to T0 ──
     timeline = build_timeline(session)
@@ -813,11 +858,12 @@ def analyze_by_txn(
             "call_terminated": flow["call_terminated"],
             "call_missed": flow["call_missed"],
         },
-        "classification": classification_val,
+        "classification": enum_classification.value,
         "root_cause": root_cause,
         "summary": summary,
         "context_lines_count": len(context_lines),
         "total_events": len(session.events),
         "secondary_issues": secondary_issues,
         "analysis_result": result,
+        "_context_content": context_content,  # For caller/callee extraction in main.py
     }

@@ -44,3 +44,5 @@ Thumbs.db
 __MACOSX/
 *.db-shm
 *.db-wal
+*.txt
+*.zipfrontend/tsconfig.tsbuildinfo

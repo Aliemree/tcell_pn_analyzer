@@ -41,7 +41,14 @@ def _status_field(timeline: list[TimelineEntry], yes_type: EventType, no_type: E
 
 def _pn_status(timeline: list[TimelineEntry]) -> str:
     types = {e.event_type for e in timeline}
+    pn_events = {EventType.VOIP_PN, EventType.VOIP_PN_IOS, EventType.CALLKIT_INCOMING,
+                 EventType.PN_RECEIVED, EventType.MISSED_CALL_PN}
+    # If no PN events exist but a CALL_INITIATE does, it's an outgoing call
+    if not (types & pn_events) and EventType.CALL_INITIATE in types:
+        return "N/A (Outgoing Call)"
     if EventType.VOIP_PN in types:
+        return "VoIP PN Received"
+    if EventType.VOIP_PN_IOS in types or EventType.CALLKIT_INCOMING in types:
         return "VoIP PN Received"
     if EventType.PN_RECEIVED in types:
         return "Received"
@@ -125,17 +132,23 @@ def generate_structured_report(result: AnalysisResult) -> str:
     ice = _ice_status(result.timeline)
     final = _final_state(result)
 
-    result.pn_status = pn
-    result.token_status = token
-    result.xmpp_status = xmpp
-    result.ice_status = ice
-    result.final_state = final
+    # Only set status fields if they are not already populated by canonical state
+    if not result.pn_status or result.pn_status == "UNKNOWN":
+        result.pn_status = pn
+    if not result.token_status or result.token_status == "UNKNOWN":
+        result.token_status = token
+    if not result.xmpp_status or result.xmpp_status == "UNKNOWN":
+        result.xmpp_status = xmpp
+    if not result.ice_status or result.ice_status == "UNKNOWN":
+        result.ice_status = ice
+    if not result.final_state or result.final_state == "UNKNOWN":
+        result.final_state = final
 
-    lines.append(f"- **PN Status:** {pn}")
-    lines.append(f"- **Token Status:** {token}")
-    lines.append(f"- **XMPP Status:** {xmpp}")
-    lines.append(f"- **ICE Status:** {ice}")
-    lines.append(f"- **Final State:** {final}")
+    lines.append(f"- **PN Status:** {result.pn_status}")
+    lines.append(f"- **Token Status:** {result.token_status}")
+    lines.append(f"- **XMPP Status:** {result.xmpp_status}")
+    lines.append(f"- **ICE Status:** {result.ice_status}")
+    lines.append(f"- **Final State:** {result.final_state}")
     lines.append(f"- **Classification:** {result.classification.value if hasattr(result.classification, 'value') else result.classification}")
     if result.call_duration_sec:
         lines.append(f"- **Duration:** {result.call_duration_sec:.1f}s")

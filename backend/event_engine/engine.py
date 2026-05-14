@@ -148,7 +148,7 @@ RULES: list[PatternRule] = [
      EventType.APP_LAUNCH, None),
 
     # ── Token (Android) ──
-    (re.compile(r"VoipPnFetcher\s+Checking\s+incoming\s+call\s*-\s*hasToken:\s*(?P<has_token>true|false).*callId:\s*(?P<call_id>[a-f0-9\-]+).*roomName:\s*(?P<room_name>\S+)"),
+    (re.compile(r"VoipPnFetcher\s+Checking\s+incoming\s+call\s*-\s*hasToken:\s*(?P<has_token>true|false).*callId:\s*(?P<call_id>[a-f0-9\-]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
      EventType.TOKEN_READY, _extract_meta),
 
     (re.compile(r"P2PCallManager\s+Token\s+is\s+null\s+or\s+empty"),
@@ -206,7 +206,7 @@ RULES: list[PatternRule] = [
      EventType.XMPP_CONNECTING, None),
 
     # ── Call Initiate (Android) ──
-    (re.compile(r"P2PCallManager\s+handleInitiate.*from:\s*(?P<from_jid>\S+).*roomName:\s*(?P<room_name>\S+).*callId:\s*(?P<call_id>[a-f0-9\-]+).*callType:\s*(?P<call_type>\w+)"),
+    (re.compile(r"P2PCallManager\s+handleInitiate.*from:\s*(?P<from_jid>[^\s,]+).*roomName:\s*(?P<room_name>[^\s,]+).*callId:\s*(?P<call_id>[a-f0-9\-]+).*callType:\s*(?P<call_type>\w+)"),
      EventType.CALL_INITIATE, _extract_meta),
 
     # ── Call Initiate (iOS) ──
@@ -231,7 +231,7 @@ RULES: list[PatternRule] = [
      EventType.CALL_ACCEPT, None),
 
     # ── Ringing ──
-    (re.compile(r"P2PCallApiImpl\s+sendInfoMessage.*state:\s*RINGING.*roomName:\s*(?P<room_name>\S+)"),
+    (re.compile(r"P2PCallApiImpl\s+sendInfoMessage.*state:\s*RINGING.*roomName:\s*(?P<room_name>[^\s,]+)"),
      EventType.RINGING, _extract_meta),
 
     (re.compile(r"P2PCallManager\s+ringingTimer\s+Started"),
@@ -315,10 +315,10 @@ RULES: list[PatternRule] = [
      EventType.OFFER_SENT, None),
 
     # ── Call Terminate (Android) ──
-    (re.compile(r"P2PCallManager\s+handleTerminate\s+from.*roomName\s*:\s*(?P<room_name>\S+)\s*,\s*reason\s*:\s*(?P<reason>\w+)\s*,\s*callType\s*:\s*(?P<call_type>\w+)"),
+    (re.compile(r"P2PCallManager\s+handleTerminate\s+from.*roomName\s*:\s*(?P<room_name>[^\s,]+)\s*,\s*reason\s*:\s*(?P<reason>\w+)\s*,\s*callType\s*:\s*(?P<call_type>\w+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
-    (re.compile(r"P2PCallManager\s+handleTerminateForMissedCall.*roomName\s*:\s*(?P<room_name>\S+)\s*,\s*reason\s*:\s*(?P<reason>\w+).*callId\s*:\s*(?P<call_id>[a-f0-9\-]+)"),
+    (re.compile(r"P2PCallManager\s+handleTerminateForMissedCall.*roomName\s*:\s*(?P<room_name>[^\s,]+)\s*,\s*reason\s*:\s*(?P<reason>\w+).*callId\s*:\s*(?P<call_id>[a-f0-9\-]+)"),
      EventType.CALL_MISSED, _extract_meta),
 
     (re.compile(r"P2PCallManager\s+setCallState\s+as\s+MISSED"),
@@ -333,7 +333,7 @@ RULES: list[PatternRule] = [
     (re.compile(r"P2PCallManager\s+setCallState\s+as\s+ERROR"),
      EventType.CALL_ERROR, None),
 
-    (re.compile(r"P2PCallApiImpl\s+sendTerminateMessage.*roomName:\s*(?P<room_name>\S+).*reason:\s*(?P<reason>\w+).*subReason:\s*(?P<sub_reason>\S+)"),
+    (re.compile(r"P2PCallApiImpl\s+sendTerminateMessage.*roomName:\s*(?P<room_name>[^\s,]+).*reason:\s*(?P<reason>\w+).*subReason:\s*(?P<sub_reason>[^\s,]+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
     # ── Call Terminate (iOS) ──
@@ -383,7 +383,7 @@ RULES: list[PatternRule] = [
     (re.compile(r"XMPPMessaging.*Message\s+with\s+ID:\s*\S+\s+received\s+and\s+messageType:\s*BIPMessageTypeConferenceP2PInitiate"),
      EventType.CALL_INITIATE, None),
 
-    (re.compile(r"CallModule.*Message.*Initiate\s+Message\s+received\s+from:\s*(?P<from_jid>\S+).*roomName:\s*(?P<room_name>\S+)"),
+    (re.compile(r"CallModule.*Message.*Initiate\s+Message\s+received\s+from:\s*(?P<from_jid>[^\s,]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
      EventType.CALL_INITIATE, _extract_meta),
 
     # ── iOS XMPP Connection lifecycle ──
@@ -435,10 +435,10 @@ RULES: list[PatternRule] = [
      EventType.SETUP_TIME, _extract_meta),
 
     # ── Call Analytics Summary (Android) ──
-    (re.compile(r"CallAnalytics\s+handleGroupCall.*state=.*\$(?P<call_state>\w+)@.*name=(?P<room_name>\S+).*callEndReason=(?P<end_reason>\w+)"),
+    (re.compile(r"CallAnalytics\s+handleGroupCall.*state=.*\$(?P<call_state>\w+)@.*name=(?P<room_name>[^\s,]+).*callEndReason=(?P<end_reason>\w+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
-    (re.compile(r"CallHistoryManager\s+updateCallLog::call\s+direction:\s*(?P<direction>\d+).*call\s+status:\s*(?P<call_status>\w+).*callId:\s*(?P<call_id>\S+)"),
+    (re.compile(r"CallHistoryManager\s+updateCallLog::call\s+direction:\s*(?P<direction>\d+).*call\s+status:\s*(?P<call_status>\w+).*callId:\s*(?P<call_id>[^\s,]+)"),
      EventType.CALL_TERMINATED, _extract_meta),
 
     # ── Network Info ──
