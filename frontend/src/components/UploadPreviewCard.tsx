@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { UploadPreviewResponse, FilePreviewInfo } from "@/lib/api";
+import TimeRangeSlider from "./TimeRangeSlider";
 
 // ──────────────────────────── Types ────────────────────────────
 
@@ -223,7 +224,9 @@ export default function UploadPreviewCard({
 
   const canAnalyze =
     !isLoading &&
-    (mode === "txn" ? !!selectedTxnId : true);
+    (mode === "txn"
+      ? !!selectedTxnId
+      : !!(startTime.trim() || endTime.trim()));
 
   // Platform label
   const platformLabel =
@@ -443,47 +446,47 @@ export default function UploadPreviewCard({
           {mode === "time" && (
             <div className="space-y-4">
               <p className="text-sm text-gray-500">
-                Belirtilen zaman aralığındaki tüm VoIP oturumları analiz
-                edilecektir.
+                Aşağıdaki çubuktan zaman aralığını sürükleyerek seçin.
               </p>
-              {(preview.min_timestamp || preview.max_timestamp) && (
-                <div className="text-xs text-gray-600 bg-[var(--bg-primary)] border border-gray-700 rounded-lg px-3 py-2">
-                  Log aralığı:{" "}
-                  <span className="font-mono text-gray-500">
-                    {preview.min_timestamp}
-                  </span>{" "}
-                  →{" "}
-                  <span className="font-mono text-gray-500">
-                    {preview.max_timestamp}
-                  </span>
+              {preview.min_timestamp && preview.max_timestamp ? (
+                <div className="bg-[var(--bg-primary)] border border-gray-700 rounded-lg px-4 py-4">
+                  <TimeRangeSlider
+                    minTimestamp={preview.min_timestamp}
+                    maxTimestamp={preview.max_timestamp}
+                    onRangeChange={(start, end) => {
+                      setStartTime(start);
+                      setEndTime(end);
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-gray-500 mb-1.5 block font-medium">
+                      Başlangıç
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="YYYY-MM-DD HH:mm:ss"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-purple-500/60 focus:outline-none font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 mb-1.5 block font-medium">
+                      Bitiş
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="YYYY-MM-DD HH:mm:ss"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-purple-500/60 focus:outline-none font-mono"
+                    />
+                  </div>
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                    Başlangıç
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="2026/04/17 20:06:00:000"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-purple-500/60 focus:outline-none font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                    Bitiş
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="2026/04/17 20:10:00:000"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-purple-500/60 focus:outline-none font-mono"
-                  />
-                </div>
-              </div>
             </div>
           )}
         </div>
@@ -526,8 +529,10 @@ export default function UploadPreviewCard({
           selectedTxnId
             ? `🔍 Analizi Başlat — ${selectedTxnId}`
             : "🔍 TxnID seçin veya girin"
-        ) : (
+        ) : startTime.trim() || endTime.trim() ? (
           "🔍 Zaman Aralığını Analiz Et"
+        ) : (
+          "🕐 Zaman aralığı girin"
         )}
       </button>
     </div>

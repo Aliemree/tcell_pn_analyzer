@@ -276,7 +276,7 @@ export default function TxnResult({ data }: TxnResultProps) {
       {result && result.timeline.length > 0 && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
           <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
-            ⏱️ Timeline (relative to T0)
+            ⏱️ Timeline (T0 = PN alınma anı)
           </h4>
           <CallTimeline timeline={result.timeline} />
         </div>

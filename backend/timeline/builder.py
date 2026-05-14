@@ -53,6 +53,7 @@ _EVENT_DESCRIPTIONS: dict[EventType, str] = {
     EventType.CALL_ERROR: "⚠ Call error occurred",
     EventType.CALL_UNREACHABLE: "⚠ Callee unreachable",
     EventType.SETUP_TIME: "Setup timing measurement",
+    EventType.NETWORK_INFO: "📶 Network state",
     EventType.GSM_ACTIVE: "⚠ GSM/cellular call detected (conflict)",
     EventType.TRANSPORT_EMPTY: "⚠ Transport empty – possible ICE/network issue",
     EventType.NETWORK_INFO: "Network type information",
@@ -172,8 +173,16 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
                 desc += f" ({caller.strip()})"
         elif ev.event_type == EventType.NETWORK_INFO:
             net = ev.metadata.get("network_type", "")
-            if net:
-                desc = f"Network: {net}"
+            no_conn = ev.metadata.get("no_connectivity", "")
+            conn_state = ev.metadata.get("connection_state", "")
+            if no_conn == "true":
+                desc = "📶 Connection lost (offline)"
+            elif conn_state and "DISCONNECTED" in conn_state:
+                desc = "📶 Connection lost (disconnected)"
+            elif net:
+                desc = f"📶 Network: {net}"
+            else:
+                desc = "📶 Network state changed"
         elif ev.event_type == EventType.MEDIA_FLOWING:
             bitrate = ev.metadata.get("bitrate")
             if bitrate:
@@ -221,13 +230,5 @@ def get_call_duration(session: CallSession) -> Optional[float]:
     if conf_start and call_end:
         return (call_end - conf_start).total_seconds()
 
-    # Last resort: first event to last event in session
-    if len(session.events) >= 2:
-        first_ts = _parse_ts(session.events[0].timestamp)
-        last_ts = _parse_ts(session.events[-1].timestamp)
-        if first_ts and last_ts:
-            total = (last_ts - first_ts).total_seconds()
-            if total > 1.0:  # Only if more than 1 second
-                return total
-
+    # No reliable duration — log may be incomplete (no CALL_TERMINATED)
     return None

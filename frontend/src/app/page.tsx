@@ -10,7 +10,6 @@ import {
   UploadPreviewResponse,
   analyzeCase,
   previewUpload,
-  exportResults,
 } from "@/lib/api";
 
 type Step = "upload" | "configure" | "results";
@@ -342,7 +341,7 @@ export default function Home() {
                   onClick={handleBackToConfigure}
                   className="px-4 py-1.5 bg-[var(--bg-card)] rounded-lg border border-gray-700 text-gray-400 hover:border-blue-500/50 hover:text-blue-400 text-sm transition-colors"
                 >
-                  ← Farklı TxnID
+                  ← Yeniden Analiz
                 </button>
                 <button
                   onClick={handleReset}
@@ -402,20 +401,6 @@ export default function Home() {
                         </span>
                       </div>
                     )}
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => exportResults(results, "csv")}
-                      className="bg-[var(--bg-card)] rounded-lg px-3 py-1.5 border border-gray-700 text-gray-400 hover:border-blue-500/50 hover:text-blue-400 text-xs transition-colors"
-                    >
-                      📥 CSV
-                    </button>
-                    <button
-                      onClick={() => exportResults(results, "json")}
-                      className="bg-[var(--bg-card)] rounded-lg px-3 py-1.5 border border-gray-700 text-gray-400 hover:border-blue-500/50 hover:text-blue-400 text-xs transition-colors"
-                    >
-                      📥 JSON
-                    </button>
                   </div>
                 </div>
                 {results.map((r, i) => (

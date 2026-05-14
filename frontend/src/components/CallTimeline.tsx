@@ -57,12 +57,14 @@ const EVENT_ICONS: Record<string, string> = {
 };
 
 function formatDelta(ms: number | null): string {
-  if (ms === null || ms === 0) return "T+0ms";
-  if (ms < 1000) return `T+${ms}ms`;
-  if (ms < 60000) return `T+${(ms / 1000).toFixed(1)}s`;
-  const min = Math.floor(ms / 60000);
-  const sec = Math.floor((ms % 60000) / 1000);
-  return `T+${min}m${sec}s`;
+  if (ms === null || ms === 0) return "T0";
+  const sign = ms < 0 ? "-" : "+";
+  const abs = Math.abs(ms);
+  if (abs < 1000) return `T${sign}${abs}ms`;
+  if (abs < 60000) return `T${sign}${(abs / 1000).toFixed(1)}s`;
+  const min = Math.floor(abs / 60000);
+  const sec = Math.floor((abs % 60000) / 1000);
+  return `T${sign}${min}m${sec}s`;
 }
 
 export default function CallTimeline({ timeline }: CallTimelineProps) {

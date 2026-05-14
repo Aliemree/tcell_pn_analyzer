@@ -31,6 +31,7 @@ from rule_engine.rules import classify
 
 # ── Config ──────────────────────────────────────────────────
 CONTEXT_SEC = 30  # ±30 seconds around txnId events
+PRE_PN_CONTEXT_SEC = 120  # Look back 2 minutes for connection state before PN
 
 # ── Timestamp parsing helpers ───────────────────────────────
 _TS_FORMATS = [
@@ -165,7 +166,7 @@ def _detect_secondary_issues(flow: dict) -> list[str]:
 
 
 # ── Timeline Priority & Limiting ────────────────────────────
-MAX_TIMELINE_EVENTS = 15
+MAX_TIMELINE_EVENTS = 20
 
 _TIMELINE_PRIORITY: dict[EventType, int] = {
     # Errors / critical events (highest priority)
@@ -206,6 +207,9 @@ _TIMELINE_PRIORITY: dict[EventType, int] = {
     EventType.ANSWER_RECEIVED: 7,
     EventType.OFFER_RECEIVED: 7,
     EventType.OFFER_ANSWERED: 7,
+    # Network/connection state (important for pre-PN context)
+    EventType.NETWORK_INFO: 4,
+    EventType.TRANSPORT_EMPTY: 3,
     # App lifecycle
     EventType.APP_WAKE: 8,
     EventType.APP_LAUNCH: 8,
@@ -650,6 +654,19 @@ def analyze_by_txn(
             re.IGNORECASE,
         )
 
+        # Connection/network state patterns — captured in wider pre-PN window
+        _CONNECTIVITY_RE = re.compile(
+            r'MessagingPresenter\s+onConnectionState|'
+            r'SmackAndroidBip\s+ConnectivityChange|'
+            r'VoIPSDK.*\[app:net-info\]|'
+            r'MessagingPresenter\s+onLoginSuccess|'
+            r'MessagingPresenter\s+initAndRegisterConnection',
+            re.IGNORECASE,
+        )
+
+        # Use wider window for pre-PN connectivity context
+        t_pre_pn = t_min - timedelta(seconds=PRE_PN_CONTEXT_SEC - CONTEXT_SEC)
+
         for line in all_lines:
             ts = _extract_line_ts(line)
             if ts and t_min <= ts <= t_max:
@@ -658,6 +675,12 @@ def analyze_by_txn(
                 if any(p.search(line) for p in search_patterns):
                     context_lines.append(line)
                 elif _VOIP_TAG_RE.search(line):
+                    context_lines.append(line)
+                elif _CONNECTIVITY_RE.search(line):
+                    context_lines.append(line)
+            elif ts and t_pre_pn <= ts < t_min:
+                # Pre-PN wider window — only connectivity/network state events
+                if _CONNECTIVITY_RE.search(line):
                     context_lines.append(line)
             elif any(p.search(line) for p in search_patterns):
                 # Outside time window but matches txnId/callId directly

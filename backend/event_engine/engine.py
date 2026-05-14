@@ -445,8 +445,20 @@ RULES: list[PatternRule] = [
     (re.compile(r"PushHelper\s+current\s+network:\s*Network\(type=(?P<network_type>[^)]+)"),
      EventType.NETWORK_INFO, _extract_meta),
 
-    (re.compile(r"MessagingPresenter\s+onConnectionState:\s*(?P<network_type>\w+)"),
+    (re.compile(r"MessagingPresenter\s+onConnectionState:\s*(?P<network_type>\w+(?:\([^)]*\))?)"),
      EventType.NETWORK_INFO, _extract_meta),
+
+    # VoIPSDK network info: [app:net-info] Network changed {"networkType":"cellular","cellularGeneration":"4g",...}
+    (re.compile(r'VoIPSDK.*\[app:net-info\].*Network changed.*"networkType"\s*:\s*"(?P<network_type>[^"]+)"'),
+     EventType.NETWORK_INFO, _extract_meta),
+
+    # SmackAndroidBip connectivity change: noConnectivity: true/null + networkInfo state
+    (re.compile(r'SmackAndroidBip\s+ConnectivityChange\s+noConnectivity:\s*(?P<no_connectivity>\w+).*networkType:\s*(?P<network_type_code>\d+).*state:\s*(?P<connection_state>[A-Z/]+)'),
+     EventType.NETWORK_INFO, _extract_meta),
+
+    # MessagingPresenter login success (indicates XMPP/messaging connection established)
+    (re.compile(r"MessagingPresenter\s+onLoginSuccess"),
+     EventType.XMPP_CONNECTED, None),
 
     # ── Jitsi SDK Init ──
     (re.compile(r"JitsiMeetActivity\s+WebRTC\s+logging\s+severity"),

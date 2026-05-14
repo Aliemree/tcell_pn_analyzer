@@ -79,6 +79,13 @@ _ANDROID_VOIP_PN_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Android VoIP messageId from handleInitiate: "messageId: call_XXXXX-NN" or "messageId: XXXXX-NN"
+# This is the XMPP-level call identifier used by BiP P2P calls
+_ANDROID_MSGID_RE = re.compile(
+    r'handleInitiate.*?messageId:\s*((?:call_)?[A-Za-z0-9]{4,10}-\d{1,4})',
+    re.IGNORECASE,
+)
+
 _CALL_ID_RE = re.compile(
     r"callId[\s=:]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     re.IGNORECASE,
@@ -156,6 +163,7 @@ def scan_content(content: str) -> PreviewScanResult:
 
     # ── Identifier counts (unique) ──────────────────────
     txn_ids: set[str] = set()
+    _msgid_bases_seen: set[str] = set()  # dedup messageIds by base (e.g. I3lt3)
     call_ids = set(_CALL_ID_RE.findall(content))
     room_names: set[str] = set()
     jids = set(_JID_RE.findall(content))
@@ -187,6 +195,17 @@ def scan_content(content: str) -> PreviewScanResult:
         m = _ANDROID_VOIP_CALLID_RE.search(line)
         if m:
             txn_ids.add(m.group(1))
+
+        # Android: handleInitiate messageId (call_XXXXX-NN format)
+        m = _ANDROID_MSGID_RE.search(line)
+        if m:
+            mid = m.group(1)
+            # Deduplicate by base: "call_zOL2eMc4-14" → base "call_zOL2eMc4"
+            # Same session can have multiple stanzas (I3lt3-9, I3lt3-32, I3lt3-55)
+            base = mid.rsplit("-", 1)[0]
+            if base not in _msgid_bases_seen:
+                _msgid_bases_seen.add(base)
+                txn_ids.add(mid)
 
         # ── Category counts & room names: sampled ─────────
         if i % step != 0:
