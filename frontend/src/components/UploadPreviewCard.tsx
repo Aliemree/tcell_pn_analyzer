@@ -59,7 +59,7 @@ function TxnChip({
   );
 }
 
-// ZIP dosyası için accordion satırı
+// Accordion row for ZIP files
 function FileAccordionRow({
   file,
   isOpen,
@@ -141,7 +141,7 @@ function FileAccordionRow({
               ))}
             </div>
           ) : (
-            <p className="text-xs text-gray-600 italic">Eşleşen TxnID yok</p>
+            <p className="text-xs text-gray-600 italic">No matching TxnID</p>
           )}
         </div>
       )}
@@ -175,7 +175,7 @@ export default function UploadPreviewCard({
     return (
       <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6">
         <h3 className="text-lg font-bold text-red-400 mb-2">
-          ⚠️ Dosya Hatası
+          ⚠️ File Error
         </h3>
         <p className="text-gray-300">{preview.error}</p>
       </div>
@@ -240,7 +240,7 @@ export default function UploadPreviewCard({
 
   return (
     <div className="space-y-4">
-      {/* ── Dosya Özeti (Compact) ── */}
+      {/* ── File summary (compact) ── */}
       <div className="bg-[var(--bg-card)] rounded-2xl border border-gray-700 p-5">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -261,12 +261,9 @@ export default function UploadPreviewCard({
           <span className="bg-blue-500/10 border border-blue-500/20 text-blue-400 px-2.5 py-1 rounded-lg font-semibold">
             🔑 {totalTxnCount} VoIP TxnID
           </span>
-          <span className="bg-[var(--bg-primary)] border border-gray-700 text-gray-400 px-2.5 py-1 rounded-lg">
-            📞 {preview.possible_call_sessions_count} çağrı oturumu
-          </span>
           {preview.is_zip && (
             <span className="bg-[var(--bg-primary)] border border-gray-700 text-gray-400 px-2.5 py-1 rounded-lg">
-              📁 {preview.supported_files_count} dosya
+              📁 {preview.supported_files_count} files
             </span>
           )}
         </div>
@@ -286,7 +283,7 @@ export default function UploadPreviewCard({
         )}
       </div>
 
-      {/* ── Analiz Modu ── */}
+      {/* Analysis mode */}
       <div className="bg-[var(--bg-card)] rounded-2xl border border-gray-700 overflow-hidden">
         {/* Mode tabs */}
         <div className="flex border-b border-gray-700">
@@ -298,7 +295,7 @@ export default function UploadPreviewCard({
                 : "text-gray-500 hover:text-gray-300 hover:bg-gray-800/40"
             }`}
           >
-            🔑 TxnID ile Analiz
+            🔑 Analyze by TxnID
           </button>
           <button
             onClick={() => setMode("time")}
@@ -308,7 +305,7 @@ export default function UploadPreviewCard({
                 : "text-gray-500 hover:text-gray-300 hover:bg-gray-800/40"
             }`}
           >
-            ⏱ Zaman Aralığı
+            ⏱ Time Range
           </button>
         </div>
 
@@ -322,7 +319,7 @@ export default function UploadPreviewCard({
                   {selectedTxnId ? (
                     <div className="flex items-center justify-between bg-blue-500/10 border border-blue-500/30 rounded-xl px-4 py-2.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-blue-400 text-sm">✓ Seçili:</span>
+                        <span className="text-blue-400 text-sm">✓ Selected:</span>
                         <span className="font-mono text-blue-200 text-sm font-semibold">
                           {selectedTxnId}
                         </span>
@@ -336,7 +333,7 @@ export default function UploadPreviewCard({
                     </div>
                   ) : (
                     <p className="text-sm text-gray-500">
-                      Analiz etmek istediğiniz TxnID&apos;yi seçin:
+                      Pick the TxnID you want to analyze:
                     </p>
                   )}
 
@@ -348,7 +345,7 @@ export default function UploadPreviewCard({
                       </span>
                       <input
                         type="text"
-                        placeholder="TxnID ara..."
+                        placeholder="Search TxnID…"
                         value={txnSearch}
                         onChange={(e) => setTxnSearch(e.target.value)}
                         className="w-full pl-8 pr-3 py-2 bg-[var(--bg-primary)] border border-gray-600 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500/60 focus:outline-none font-mono"
@@ -378,7 +375,7 @@ export default function UploadPreviewCard({
                         ))
                       ) : (
                         <p className="text-xs text-gray-600 italic">
-                          Eşleşen TxnID yok
+                          No matching TxnID
                         </p>
                       )}
                     </div>
@@ -404,11 +401,11 @@ export default function UploadPreviewCard({
                   {/* Manual input fallback */}
                   <div className="border-t border-gray-700/50 pt-3">
                     <p className="text-xs text-gray-600 mb-1.5">
-                      Listede yoksa manuel girin:
+                      Not in the list? Enter manually:
                     </p>
                     <input
                       type="text"
-                      placeholder="örn. FBpdI-10 veya UUID"
+                      placeholder="e.g. FBpdI-10 or UUID"
                       value={
                         selectedTxnId &&
                         !singleFileTxnIds.includes(selectedTxnId) &&
@@ -426,13 +423,13 @@ export default function UploadPreviewCard({
                 <div className="space-y-3">
                   <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
                     <p className="text-sm text-amber-300">
-                      Bu dosyada VoIP TxnID tespit edilemedi. Manuel girebilir
-                      veya Zaman Aralığı sekmesini kullanabilirsiniz.
+                      No VoIP TxnID was detected in this file. You can enter
+                      one manually or use the Time Range tab instead.
                     </p>
                   </div>
                   <input
                     type="text"
-                    placeholder="TxnID veya CallID girin"
+                    placeholder="Enter TxnID"
                     value={selectedTxnId}
                     onChange={(e) => setSelectedTxnId(e.target.value)}
                     className="w-full px-3 py-2.5 bg-[var(--bg-primary)] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500/60 focus:outline-none font-mono"
@@ -446,7 +443,7 @@ export default function UploadPreviewCard({
           {mode === "time" && (
             <div className="space-y-4">
               <p className="text-sm text-gray-500">
-                Aşağıdaki çubuktan zaman aralığını sürükleyerek seçin.
+                Drag the slider below to pick a time range.
               </p>
               {preview.min_timestamp && preview.max_timestamp ? (
                 <div className="bg-[var(--bg-primary)] border border-gray-700 rounded-lg px-4 py-4">
@@ -463,7 +460,7 @@ export default function UploadPreviewCard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                      Başlangıç
+                      Start
                     </label>
                     <input
                       type="text"
@@ -475,7 +472,7 @@ export default function UploadPreviewCard({
                   </div>
                   <div>
                     <label className="text-xs text-gray-500 mb-1.5 block font-medium">
-                      Bitiş
+                      End
                     </label>
                     <input
                       type="text"
@@ -523,16 +520,16 @@ export default function UploadPreviewCard({
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
               />
             </svg>
-            Analiz ediliyor...
+            Analyzing…
           </span>
         ) : mode === "txn" ? (
           selectedTxnId
-            ? `🔍 Analizi Başlat — ${selectedTxnId}`
-            : "🔍 TxnID seçin veya girin"
+            ? `🔍 Start analysis — ${selectedTxnId}`
+            : "🔍 Pick or enter a TxnID"
         ) : startTime.trim() || endTime.trim() ? (
-          "🔍 Zaman Aralığını Analiz Et"
+          "🔍 Analyze time range"
         ) : (
-          "🕐 Zaman aralığı girin"
+          "🕐 Pick a time range"
         )}
       </button>
     </div>

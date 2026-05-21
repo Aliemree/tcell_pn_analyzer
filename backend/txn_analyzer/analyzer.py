@@ -26,7 +26,7 @@ from models.schemas import (
 )
 from parser.log_parser import parse_log_content
 from event_engine.engine import extract_events
-from timeline.builder import build_timeline, get_call_duration
+from timeline.builder import build_timeline
 from rule_engine.rules import classify
 
 # ── Config ──────────────────────────────────────────────────
@@ -145,24 +145,63 @@ def _detect_secondary_issues(flow: dict) -> list[str]:
     """Detect ALL issues present in the flow (not just primary)."""
     issues: list[str] = []
     if flow.get("token_delayed"):
-        issues.append("Token senkronizasyon gecikmesi — PN geldiğinde token hazır değildi, sonra alındı")
+        issues.append("Token sync delay — token was not ready when PN arrived, but became ready later")
     if flow.get("jingle_timeout"):
-        issues.append("Jingle IQ zaman aşımı — P2P session-accept karşı tarafça zamanında onaylanmadı")
+        issues.append("Jingle IQ timeout — P2P session-accept was not acknowledged in time by the remote party")
     if flow.get("ice_timeout"):
-        issues.append("ICE/çağrı kurulum süresi eşik değerini aştı")
+        issues.append("ICE/call setup time exceeded threshold")
     if flow.get("ice_failed") and not flow.get("ice_connected"):
-        issues.append("ICE bağlantısı başarısız — peer-to-peer medya yolu kurulamadı")
+        issues.append("ICE connection failed — peer-to-peer media path could not be established")
     if flow.get("xmpp_error"):
-        issues.append("XMPP sinyal hatası tespit edildi")
+        issues.append("XMPP signaling error detected")
     if flow.get("js_crash"):
-        issues.append("JavaScript motor çökmesi (Hermes/RCT)")
+        issues.append("JavaScript engine crash (Hermes/RCT)")
     if flow.get("call_missed"):
-        issues.append("Çağrı cevaplanmadı (cevapsız/iptal)")
+        issues.append("Call not answered (missed/cancelled)")
     if not flow.get("media_active") and flow.get("call_answered"):
-        issues.append("Çağrı cevaplanmasına rağmen medya kurulamadı")
+        issues.append("Media not established despite call being answered")
     if flow.get("token_missing") and not flow.get("token_ready"):
-        issues.append("Kimlik doğrulama token'ı hiçbir zaman hazır olmadı")
+        issues.append("Authentication token never became ready")
     return issues
+
+
+# ── PN Phase Timing Extraction ──────────────────────────────
+
+def _extract_pn_phase_timings(timeline: list[TimelineEntry], pn_ts: datetime) -> dict:
+    """
+    Sadece pn_status == 'RECEIVED' olduğunda çağrılır.
+    PN → handleInitiate → token durumu zinciri.
+    """
+    out: dict = {
+        "pn_received_at":       pn_ts.isoformat(),
+        "initiate_received_ms": None,  # XMPP handleInitiate (callId + roomName)
+        "token_check_ms":       None,  # hasToken: false (ilk kontrol)
+        "token_ready_ms":       None,  # hasToken: true veya handled successfully
+        "token_was_delayed":    False,
+        "token_not_received":   False,
+    }
+
+    for entry in timeline:
+        d = entry.delta_ms
+        if d is None or d < -1000:
+            continue
+        clamped = max(0, d)
+        if out["initiate_received_ms"] is None and entry.event_type in {EventType.CALL_INITIATE, EventType.CALL_INCOMING}:
+            if d >= 0:  # PN'den önce gelen initiate (önceki çağrı denemeleri) yok say
+                out["initiate_received_ms"] = clamped
+        if out["token_check_ms"] is None and entry.event_type == EventType.TOKEN_MISSING:
+            out["token_check_ms"] = clamped
+        if out["token_ready_ms"] is None and entry.event_type == EventType.TOKEN_READY:
+            out["token_ready_ms"] = clamped
+
+    tc, tr = out["token_check_ms"], out["token_ready_ms"]
+    if tc is not None and tr is not None and tc < tr:
+        out["token_was_delayed"] = True
+    elif tc is not None and tr is None:
+        out["token_was_delayed"] = True
+        out["token_not_received"] = True
+
+    return out
 
 
 # ── Timeline Priority & Limiting ────────────────────────────
@@ -182,6 +221,8 @@ _TIMELINE_PRIORITY: dict[EventType, int] = {
     EventType.VOIP_PN_IOS: 2,
     EventType.CALLKIT_INCOMING: 2,
     EventType.MISSED_CALL_PN: 2,
+    EventType.CALL_INITIATE: 2,
+    EventType.CALL_INCOMING: 2,
     # Key milestones
     EventType.CALL_ANSWERED: 3,
     EventType.CALL_TERMINATED: 3,
@@ -341,9 +382,9 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
     # ═══ 1. PN NOT RECEIVED — true PN failure ═══
     if not flow["pn_received"]:
         return "PN_FAILURE", (
-            "Bu txnId için cihaza push notification (PN) ulaşmadı. "
-            "Gelen çağrı/mesaj cihaza iletilemedi. "
-            "PN altyapısını (FCM/APNs), cihaz token'ını ve sunucu tarafı iletimi kontrol edin."
+            "Push notification (PN) did not reach the device for this txnId. "
+            "Incoming call/message could not be delivered. "
+            "Check PN infrastructure (FCM/APNs), device token, and server-side delivery."
         )
 
     # ═══ From here, PN was received (direct or inferred) ═══
@@ -351,59 +392,59 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
     # ═══ 2. JS CRASH / CLIENT CRASH (highest priority error) ═══
     if flow["js_crash"]:
         parts = [
-            "PN başarıyla iletildi ve çağrı akışı başladı."
+            "PN was delivered successfully and the call flow started."
         ]
         if flow["jingle_timeout"]:
-            parts.append("P2P sinyalleşme sırasında Jingle IQ zaman aşımı oluştu.")
+            parts.append("A Jingle IQ timeout occurred during P2P signaling.")
         parts.append(
-            "JavaScript motorunda ölümcül bir çökme (Hermes'te ReferenceError) WebRTC yığınını sonlandırdı. "
-            "Çağrı devam edemedi. Bu bir istemci tarafı SDK hatasıdır."
+            "A fatal crash in the JavaScript engine (ReferenceError in Hermes) terminated the WebRTC stack. "
+            "The call could not continue. This is a client-side SDK error."
         )
         if flow["ice_timeout"]:
-            parts.append("ICE/çağrı kurulum süresi eşik değerini aştı.")
+            parts.append("ICE/call setup time exceeded threshold.")
         return "CLIENT_CRASH", " ".join(parts)
 
     # ═══ 3. MEDIA FAILURE (Jingle timeout, ICE timeout, no media) ═══
     if flow["jingle_timeout"] and not flow["media_active"]:
         parts = [
-            "PN başarıyla iletildi."
+            "PN was delivered successfully."
         ]
         if flow["xmpp_connected"]:
-            parts.append("XMPP sinyalleşme bağlantısı kuruldu.")
+            parts.append("XMPP signaling connection was established.")
         if flow["conference_joined"]:
-            parts.append("Konferansa katılım sağlandı.")
+            parts.append("Joined conference.")
         if flow["call_answered"]:
-            parts.append("Kullanıcı çağrıyı cevapladı.")
+            parts.append("User answered the call.")
         parts.append(
-            "Ancak Jingle IQ zaman aşımı oluştu — P2P session-accept "
-            "karşı tarafça zamanında onaylanmadı."
+            "However, a Jingle IQ timeout occurred — P2P session-accept "
+            "was not acknowledged by the remote party in time."
         )
         if flow["ice_timeout"]:
-            parts.append("ICE/çağrı kurulum süresi eşik değerini aştı.")
-        parts.append("Çağrı sonlanmadan önce medya kurulamadı.")
+            parts.append("ICE/call setup time exceeded threshold.")
+        parts.append("Media was not established before the call ended.")
         return "MEDIA_FAILURE", " ".join(parts)
 
     if flow["ice_timeout"] and not flow["media_active"]:
         parts = [
-            "PN başarıyla iletildi. Sinyalleşme tamamlandı."
+            "PN was delivered successfully. Signaling completed."
         ]
         if flow["call_answered"]:
-            parts.append("Kullanıcı çağrıyı cevapladı.")
+            parts.append("User answered the call.")
         parts.append(
-            "ICE bağlantısı zaman aşımına uğradı veya kurulum süresi eşik değerini aştı. "
-            "Medya kurulamadı. TURN/STUN yapılandırmasını ve ağ koşullarını kontrol edin."
+            "ICE connection timed out or setup time exceeded threshold. "
+            "Media could not be established. Check TURN/STUN configuration and network conditions."
         )
         return "MEDIA_FAILURE", " ".join(parts)
 
     if flow["ice_failed"] and not flow["media_active"]:
         parts = [
-            "PN başarıyla iletildi."
+            "PN was delivered successfully."
         ]
         if flow["xmpp_connected"]:
-            parts.append("XMPP sinyalleşme bağlantısı kuruldu.")
+            parts.append("XMPP signaling connection was established.")
         parts.append(
-            "ICE bağlantısı başarısız oldu — peer-to-peer medya yolu kurulamadı. "
-            "TURN/STUN yapılandırmasını, NAT geçişini ve güvenlik duvarı kurallarını kontrol edin."
+            "ICE connection failed — peer-to-peer media path could not be established. "
+            "Check TURN/STUN configuration, NAT traversal, and firewall rules."
         )
         return "MEDIA_FAILURE", " ".join(parts)
 
@@ -411,31 +452,31 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
     if flow["token_delayed"]:
         if flow["media_active"]:
             return "TOKEN_DELAY", (
-                "PN alındı. Token başlangıçta hazır değildi (race condition) ancak sonra alındı. "
-                "Token hazır olana kadar RINGING gecikti. "
-                "Token gecikmesine rağmen çağrı sonunda medya kurularak tamamlandı."
+                "PN received. Token was not ready initially (race condition) but arrived later. "
+                "RINGING was delayed until token became ready. "
+                "Despite the token delay, the call completed successfully with media established."
             )
         elif flow["ringing"]:
             return "TOKEN_DELAY", (
-                "PN alındı. Token senkronizasyon gecikmesi tespit edildi — "
-                "PN geldiğinde token hazır değildi ancak RINGING öncesi alındı. "
-                "Çağrı akışı devam etti ancak çalma gecikmesi yaşanmış olabilir."
+                "PN received. Token sync delay detected — "
+                "token was not ready when PN arrived but became ready before RINGING. "
+                "Call flow continued but there may have been a ringing delay."
             )
 
     # ═══ 5. TOKEN FAILURE (token never arrived) ═══
     if flow["token_missing"] and not flow["token_ready"]:
         return "TOKEN_RACE_CONDITION", (
-            "Push notification geldi ancak kimlik doğrulama token'ı hazır değildi. "
-            "PN iletimi ile token başlatma arasında race condition oluştu. "
-            "Uygulama sinyal sunucusuna zamanında kimlik doğrulayamadı."
+            "Push notification arrived but the authentication token was not ready. "
+            "A race condition occurred between PN delivery and token initialization. "
+            "The app could not authenticate to the signaling server in time."
         )
 
     # ═══ 6. XMPP FAILURE (explicit error) ═══
     if flow["xmpp_error"] and not flow["xmpp_connected"]:
         return "NETWORK_ISSUE", (
-            "PN alındı ancak XMPP sinyalleşme bağlantısı başarısız oldu. "
-            "Soket zaman aşımı veya DNS çözümleme hatası. "
-            "Cihaz sinyal sunucusuna ulaşamadı."
+            "PN received but the XMPP signaling connection failed. "
+            "Socket timeout or DNS resolution error. "
+            "The device could not reach the signaling server."
         )
 
     # ═══ 6b. XMPP CONNECTING BUT NEVER COMPLETED (silent stall) ═══
@@ -452,38 +493,38 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
         )
         if xmpp_attempted:
             return "NETWORK_ISSUE", (
-                "PN alındı. Uygulama uyandı ve token hazır oldu. "
-                "XMPP bağlantısı başlatıldı ancak tamamlanamadı — ağ gecikmesi, "
-                "sessiz zaman aşımı veya sinyal sunucusuna erişim sorunu. "
-                "Çağrı sinyalleşmesi başlamadan durdu."
+                "PN received. App woke up and token became ready. "
+                "XMPP connection was attempted but did not complete — network latency, "
+                "silent timeout, or signaling server connectivity issue. "
+                "Call signaling stopped before it started."
             )
 
     # ═══ 7. CALL MISSED (rang but not answered) ═══
     if flow["call_missed"] or (flow["ringing"] and not flow["call_answered"] and not flow["media_active"] and flow["call_terminated"]):
         return "USER_NO_ANSWER", (
-            "PN alındı. Çağrı çaldı ancak cevaplanmadı. Kullanıcı telefonu açmadı "
-            "veya arayan cevaptan önce iptal etti. Çağrı cevapsız durumunda sonlandı."
+            "PN received. Call rang but was not answered. The user did not pick up "
+            "or the caller cancelled before answer. Call ended in missed state."
         )
 
     # ═══ 8. SUCCESS ═══
     if flow["media_active"]:
         return "SUCCESS", (
-            "Çağrı başarıyla tamamlandı. Push notification alındı, "
-            "sinyalleşme kuruldu, medya aktı. Normal çağrı yaşam döngüsü."
+            "Call completed successfully. Push notification received, "
+            "signaling established, media flowed. Normal call lifecycle."
         )
 
     # ═══ 9. PARTIAL SUCCESS (answered but no media) ═══
     if flow["call_answered"] and not flow["media_active"] and flow["call_terminated"]:
-        parts = ["PN alındı. Kullanıcı çağrıyı cevapladı."]
+        parts = ["PN received. User answered the call."]
         if flow["xmpp_connected"]:
-            parts.append("XMPP sinyalleşme bağlantısı kuruldu.")
+            parts.append("XMPP signaling connection was established.")
         if flow["conference_joined"]:
-            parts.append("Konferansa katılım sağlandı.")
+            parts.append("Joined conference.")
         if flow["sdp_answer"]:
-            parts.append("SDP cevabı gönderildi.")
+            parts.append("SDP answer was sent.")
         if not flow["ice_connected"]:
-            parts.append("Ancak ICE bağlantısı kurulamadı.")
-        parts.append("Çağrı sonlanmadan önce medya kurulamadı.")
+            parts.append("However, the ICE connection could not be established.")
+        parts.append("Media was not established before the call ended.")
         return "MEDIA_FAILURE", " ".join(parts)
 
     # ═══ 10. Fallback to standard classifier ═══
@@ -499,40 +540,40 @@ def _generate_summary(
     root_cause: str,
     secondary_issues: list[str],
 ) -> str:
-    """Generate concise, layered technical summary in Turkish."""
+    """Generate a concise, layered technical summary in English."""
     parts: list[str] = []
 
     # Layer 1: Primary classification
     if not flow["pn_received"]:
-        parts.append(f"[{classification}] txnId '{txn_id}' için PN cihaza ulaşmadı.")
+        parts.append(f"[{classification}] PN did not reach the device for txnId '{txn_id}'.")
     else:
-        pn_how = "doğrudan" if flow.get("_pn_direct", True) else "downstream olaylardan çıkarılarak"
-        parts.append(f"[{classification}] PN alındı ({pn_how}).")
+        pn_how = "directly" if flow.get("_pn_direct", True) else "inferred from downstream events"
+        parts.append(f"[{classification}] PN received ({pn_how}).")
 
         if classification == "CLIENT_CRASH":
-            parts.append("Çağrı akışı başladı ancak ölümcül JS motor çökmesi WebRTC yığınını sonlandırdı.")
+            parts.append("Call flow started but a fatal JS engine crash terminated the WebRTC stack.")
         elif classification == "MEDIA_FAILURE":
-            answered = "Çağrı cevaplandı. " if flow.get("call_answered") else ""
-            parts.append(f"{answered}Sinyalleşme tamamlandı ancak medya kurulumu başarısız oldu.")
+            answered = "Call was answered. " if flow.get("call_answered") else ""
+            parts.append(f"{answered}Signaling completed but media setup failed.")
         elif classification == "TOKEN_DELAY":
-            parts.append("PN geldiğinde token hazır değildi, sonra alındı — RINGING gecikti.")
+            parts.append("Token was not ready when PN arrived but became ready later — RINGING was delayed.")
         elif classification == "TOKEN_RACE_CONDITION":
-            parts.append("Token hiçbir zaman hazır olmadı — race condition çağrı kurulumunu engelledi.")
+            parts.append("Token never became ready — race condition blocked call setup.")
         elif classification in ("NETWORK_ISSUE", "NETWORK_FAILURE", "XMPP_FAILURE"):
-            parts.append("XMPP sinyalleşme başarısız — cihaz sinyal sunucusuna ulaşamadı.")
+            parts.append("XMPP signaling failed — device could not reach the signaling server.")
         elif classification == "USER_NO_ANSWER" or classification == "CALL_MISSED":
-            parts.append("Çağrı çaldı ancak cevaplanmadı.")
+            parts.append("Call rang but was not answered.")
         elif classification in ("SUCCESS", "CALL_SUCCESS", "NORMAL_USER_TERMINATION"):
-            parts.append("Çağrı yaşam döngüsü normal şekilde tamamlandı.")
+            parts.append("Call lifecycle completed normally.")
         elif classification == "ICE_FAILURE":
-            parts.append("ICE bağlantısı başarısız — peer-to-peer medya yolu kurulamadı.")
+            parts.append("ICE connection failed — peer-to-peer media path could not be established.")
         else:
-            parts.append(f"Sınıflandırma: {classification}.")
+            parts.append(f"Classification: {classification}.")
 
     # Layer 2: Secondary issues
     extras = [iss for iss in secondary_issues if classification.lower() not in iss.lower()]
     if extras:
-        parts.append("Ek sorunlar: " + "; ".join(extras) + ".")
+        parts.append("Additional issues: " + "; ".join(extras) + ".")
 
     return " ".join(parts)
 
@@ -782,8 +823,17 @@ def analyze_by_txn(
             deduped_timeline.append(entry)
     timeline = deduped_timeline
 
+    # Phase timings: limitleme öncesi tam timeline üzerinde hesapla
+    pn_phase_timings = None
+    if pn_status == "RECEIVED" and pn_ts is not None:
+        pn_phase_timings = _extract_pn_phase_timings(timeline, pn_ts)
+
     # Limit timeline to MAX_TIMELINE_EVENTS most important events
     timeline = _limit_timeline(timeline)
+
+    # PN varsa: timeline'ı PN'den önceki 2 saniyelik pencereyle sınırla
+    if pn_ts:
+        timeline = [e for e in timeline if e.delta_ms is None or e.delta_ms >= -2000]
 
     # ── Step 9: Flow detection + classification ──
     flow = _detect_flow_status(session.events)
@@ -796,7 +846,6 @@ def analyze_by_txn(
         flow["pn_received"] = True
 
     classification_val, root_cause = _classify_txn(flow, session)
-    duration = get_call_duration(session)
 
     # ── Step 9b: Secondary issues ──
     secondary_issues = _detect_secondary_issues(flow)
@@ -832,7 +881,6 @@ def analyze_by_txn(
         timeline=timeline,
         explanation=summary,
         platform=platform,
-        call_duration_sec=duration,
         event_count=len(session.events),
         pn_status=pn_status,
         token_status="DELAYED_THEN_READY" if flow["token_delayed"] else (
@@ -888,5 +936,6 @@ def analyze_by_txn(
         "total_events": len(session.events),
         "secondary_issues": secondary_issues,
         "analysis_result": result,
+        "pn_phase_timings": pn_phase_timings,
         "_context_content": context_content,  # For caller/callee extraction in main.py
     }

@@ -18,3 +18,10 @@ body {
   background: var(--bg-primary);
   color: var(--text-primary);
 }
+
+/* Custom dark scrollbar */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a3140; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #3d4a5c; }
+* { scrollbar-width: thin; scrollbar-color: #2a3140 transparent; }

@@ -62,27 +62,7 @@ def _get_call_state(session: CallSession) -> str | None:
     return None
 
 
-def _get_duration(session: CallSession) -> float | None:
-    """Extract call duration from SETUP_TIME events."""
-    for ev in session.events:
-        if ev.event_type == EventType.SETUP_TIME:
-            tt = ev.metadata.get("timing_type", "")
-            if "duration" in tt.lower():
-                val = ev.metadata.get("duration_value")
-                unit = ev.metadata.get("duration_unit", "ms")
-                if val:
-                    v = float(val)
-                    if unit == "second":
-                        return v
-                    return v / 1000.0  # ms → sec
-        dur = ev.metadata.get("duration_sec")
-        if dur is not None:
-            return float(dur)
-    return None
-
-
 def _media_established(events_set: set[EventType]) -> bool:
-    """Check if media was established (any of the media indicators)."""
     return _has(events_set,
                 EventType.MEDIA_ESTABLISHED,
                 EventType.P2P_ESTABLISHED,
@@ -99,36 +79,23 @@ def classify(session: CallSession) -> tuple[Classification, str]:
     event_types: set[EventType] = {ev.event_type for ev in session.events}
     reason = _get_termination_reason(session)
     call_state = _get_call_state(session)
-    duration = _get_duration(session)
 
     # ──────────────────────────────────────────────────────────
     # RULE 1: CALL_SUCCESS
-    # Media/P2P established + call terminated normally
     # ──────────────────────────────────────────────────────────
     if _media_established(event_types):
         has_term = _has(event_types, EventType.CALL_TERMINATED)
         has_error = _has(event_types, EventType.CALL_ERROR)
 
         if has_term:
-            # Media was established and call terminated.
-            # Even if there's a CALL_ERROR, if duration > 0 the call was successful.
-            if duration and duration > 0:
-                return (
-                    Classification.CALL_SUCCESS,
-                    f"Call completed successfully. Media was established. "
-                    f"Duration: {duration}s. "
-                    f"Termination reason: {reason or 'normal'}."
-                )
             if not has_error:
                 return (
                     Classification.CALL_SUCCESS,
                     f"Call completed successfully. Media was established. "
-                    f"Duration: {duration or 'N/A'}s. "
                     f"Termination reason: {reason or 'normal'}."
                 )
 
         if has_error and not has_term:
-            # Media was established but error without clean termination
             error_detail = ""
             for ev in session.events:
                 if ev.event_type == EventType.CALL_ERROR:
@@ -137,27 +104,21 @@ def classify(session: CallSession) -> tuple[Classification, str]:
             return (
                 Classification.NETWORK_FAILURE,
                 f"Call was established (media flowing) but connection lost. "
-                f"Error: {error_detail}. "
-                f"Duration before error: {duration or 'N/A'}s."
+                f"Error: {error_detail}."
             )
 
         if not has_term and not has_error:
-            # Media established, no termination, no error — still in progress or success
-            return (
-                Classification.CALL_SUCCESS,
-                f"Call media was established. Duration: {duration or 'N/A'}s."
-            )
+            return (Classification.CALL_SUCCESS, "Call media was established.")
 
     # ──────────────────────────────────────────────────────────
-    # RULE 2: NORMAL_USER_TERMINATION (iOS)
-    # Hangup event from user
+    # RULE 2: CALL_SUCCESS via ICE
     # ──────────────────────────────────────────────────────────
     if _has(event_types, EventType.ICE_CONNECTED):
         if _has(event_types, EventType.CALL_TERMINATED):
             return (
                 Classification.CALL_SUCCESS,
                 f"Call completed successfully. ICE connected. "
-                f"Duration: {duration or 'N/A'}s."
+                f"Termination reason: {reason or 'normal'}."
             )
 
     # ──────────────────────────────────────────────────────────

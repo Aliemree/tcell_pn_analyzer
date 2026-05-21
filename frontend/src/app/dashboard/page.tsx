@@ -149,7 +149,7 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <main className="max-w-6xl mx-auto px-4 py-10 flex items-center justify-center">
-        <div className="text-gray-400 animate-pulse">Dashboard yükleniyor...</div>
+        <div className="text-gray-400 animate-pulse">Loading dashboard...</div>
       </main>
     );
   }
@@ -169,16 +169,16 @@ export default function DashboardPage() {
       <main className="max-w-6xl mx-auto px-4 py-10 text-center">
         <div className="text-6xl mb-4">📊</div>
         <h2 className="text-2xl font-bold text-gray-300 mb-2">
-          Henüz analiz yok
+          No analyses yet
         </h2>
         <p className="text-gray-500 mb-6">
-          Dashboard verileri oluşmak için önce analiz yapman gerekiyor.
+          Run your first analysis to populate dashboard data.
         </p>
         <Link
           href="/"
           className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold transition-colors"
         >
-          🔍 Yeni Analiz
+          🔍 New Analysis
         </Link>
       </main>
     );
@@ -199,33 +199,33 @@ export default function DashboardPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-200">📊 Dashboard</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Son {entries.length} analiz sonucuna göre — gerçek zamanlı
+          Based on {entries.length} recent analyses — live
         </p>
       </div>
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
-          label="Toplam Analiz"
+          label="Total Analyses"
           value={stats.total}
           color="blue"
         />
         <StatCard
-          label="Başarı Oranı"
+          label="Success Rate"
           value={`${successRate}%`}
-          sub={`${stats.success} başarılı`}
+          sub={`${stats.success} successful`}
           color={successRate >= 70 ? "green" : successRate >= 40 ? "amber" : "red"}
         />
         <StatCard
-          label="Başarısız"
+          label="Failed"
           value={stats.fail}
-          sub="vaka"
+          sub="cases"
           color={stats.fail > 0 ? "red" : "gray"}
         />
         <StatCard
-          label="PN Tespit"
+          label="PN Detected"
           value={stats.pnReceived}
-          sub={`${stats.pnFailed} bulunamadı`}
+          sub={`${stats.pnFailed} not found`}
           color="amber"
         />
       </div>
@@ -234,7 +234,7 @@ export default function DashboardPage() {
         {/* Classification breakdown */}
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
-            Sınıflandırma Dağılımı
+            Classification Distribution
           </h2>
           <BarChart data={topClassifications} maxVal={maxCount} />
         </div>
@@ -242,10 +242,10 @@ export default function DashboardPage() {
         {/* Recent errors */}
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
-            Son Hatalı Vakalar
+            Recent Failed Cases
           </h2>
           {stats.recentErrors.length === 0 ? (
-            <div className="text-gray-500 text-sm">Hatalı vaka bulunamadı.</div>
+            <div className="text-gray-500 text-sm">No failed cases found.</div>
           ) : (
             <div className="space-y-3">
               {stats.recentErrors.map((e) => (
@@ -261,7 +261,7 @@ export default function DashboardPage() {
                       {e.summary || e.filename || "—"}
                     </p>
                     <p className="text-xs text-gray-600 mt-0.5">
-                      {new Date(e.created_at).toLocaleString("tr-TR")}
+                      {new Date(e.created_at).toLocaleString("en-US")}
                     </p>
                   </div>
                   {e.pn_status && (
@@ -287,7 +287,7 @@ export default function DashboardPage() {
       {/* Mode breakdown */}
       <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6 mb-8">
         <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
-          Analiz Modu
+          Analysis Mode
         </h2>
         <div className="flex flex-wrap gap-4">
           {Object.entries(stats.byMode).map(([mode, count]) => (
@@ -297,7 +297,7 @@ export default function DashboardPage() {
             >
               <div className="text-xl font-bold text-gray-200">{count}</div>
               <div className="text-xs text-gray-500 capitalize mt-0.5">
-                {mode} modu
+                {mode} mode
               </div>
             </div>
           ))}
@@ -310,13 +310,13 @@ export default function DashboardPage() {
           href="/"
           className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm transition-colors"
         >
-          🔍 Yeni Analiz
+          🔍 New Analysis
         </Link>
         <Link
           href="/history"
           className="px-5 py-2.5 bg-[var(--bg-secondary)] hover:bg-gray-700 text-gray-300 rounded-xl font-semibold text-sm transition-colors border border-gray-700"
         >
-          📋 Tüm Geçmiş
+          📋 Full History
         </Link>
       </div>
     </main>

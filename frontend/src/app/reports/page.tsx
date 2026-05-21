@@ -28,9 +28,9 @@ export default function ReportsPage() {
     setReportContent("");
     try {
       const data = await getReport(id, type);
-      setReportContent(data.content || "Rapor içeriği boş.");
+      setReportContent(data.content || "Report content is empty.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Rapor yüklenemedi.");
+      setError(err instanceof Error ? err.message : "Failed to load report.");
     }
     setReportLoading(false);
   };
@@ -51,9 +51,9 @@ export default function ReportsPage() {
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-100">📄 Raporlar</h1>
+        <h1 className="text-2xl font-bold text-gray-100">📄 Reports</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Geçmiş analizlerden Markdown rapor oluşturabilir ve indirebilirsiniz.
+          Generate and download Markdown reports from past analyses.
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export default function ReportsPage() {
         <div className="lg:col-span-1">
           <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-700">
-              <h2 className="text-sm font-semibold text-gray-400">Analizler</h2>
+              <h2 className="text-sm font-semibold text-gray-400">Analyses</h2>
             </div>
             {loading ? (
               <div className="p-6 text-center">
@@ -70,8 +70,8 @@ export default function ReportsPage() {
               </div>
             ) : entries.length === 0 ? (
               <div className="p-6 text-center text-gray-500 text-sm">
-                Henüz analiz yok.
-                <Link href="/" className="block mt-2 text-blue-400 hover:underline">Yeni Analiz →</Link>
+                No analyses yet.
+                <Link href="/" className="block mt-2 text-blue-400 hover:underline">New Analysis →</Link>
               </div>
             ) : (
               <div className="divide-y divide-gray-700/50 max-h-[600px] overflow-y-auto">
@@ -86,7 +86,7 @@ export default function ReportsPage() {
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs text-gray-500 font-mono">#{entry.id}</span>
                       <span className="text-xs text-gray-600">
-                        {entry.created_at ? new Date(entry.created_at + "Z").toLocaleDateString("tr-TR") : ""}
+                        {entry.created_at ? new Date(entry.created_at + "Z").toLocaleDateString("en-US") : ""}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -112,7 +112,7 @@ export default function ReportsPage() {
                     reportType === "executive" ? "bg-blue-500/20 text-blue-400 border border-blue-500/30" : "text-gray-400 hover:text-gray-200"
                   }`}
                 >
-                  📋 Yönetici Özeti
+                  📋 Executive Summary
                 </button>
                 <button
                   onClick={() => { if (selectedId) loadReport(selectedId, "technical"); else setReportType("technical"); }}
@@ -120,7 +120,7 @@ export default function ReportsPage() {
                     reportType === "technical" ? "bg-purple-500/20 text-purple-400 border border-purple-500/30" : "text-gray-400 hover:text-gray-200"
                   }`}
                 >
-                  ⚙️ Teknik Rapor
+                  ⚙️ Technical Report
                 </button>
               </div>
               {reportContent && (
@@ -128,7 +128,7 @@ export default function ReportsPage() {
                   onClick={downloadReport}
                   className="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors"
                 >
-                  ⬇️ İndir
+                  ⬇️ Download
                 </button>
               )}
             </div>
@@ -138,13 +138,13 @@ export default function ReportsPage() {
               {!selectedId && !reportLoading && (
                 <div className="text-center py-16 text-gray-500">
                   <p className="text-4xl mb-3">📄</p>
-                  <p className="text-sm">Sol panelden bir analiz seçerek rapor oluşturabilirsiniz.</p>
+                  <p className="text-sm">Select an analysis from the left panel to generate a report.</p>
                 </div>
               )}
               {reportLoading && (
                 <div className="text-center py-16">
                   <div className="inline-block w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                  <p className="text-gray-500 text-sm mt-3">Rapor oluşturuluyor...</p>
+                  <p className="text-gray-500 text-sm mt-3">Generating report...</p>
                 </div>
               )}
               {error && (

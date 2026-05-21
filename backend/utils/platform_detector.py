@@ -129,7 +129,7 @@ def detect_platform_detailed(
         return PlatformDetectionResult(
             platform=Platform.UNKNOWN,
             matched_indicators=matched,
-            reason="Hiçbir platform göstergesi bulunamadı.",
+            reason="No platform indicators were found.",
         )
 
     # Mixed platform detection
@@ -139,24 +139,24 @@ def detect_platform_detailed(
             return PlatformDetectionResult(
                 platform=Platform.MIXED,
                 matched_indicators=matched,
-                reason=f"Karışık sinyaller: Android={android_score}, iOS={ios_score}",
+                reason=f"Mixed signals: Android={android_score}, iOS={ios_score}",
             )
 
     if android_score > ios_score:
         return PlatformDetectionResult(
             platform=Platform.ANDROID,
             matched_indicators=matched,
-            reason=f"Android sinyalleri baskın (skor: {android_score} vs {ios_score})",
+            reason=f"Android signals dominate (score: {android_score} vs {ios_score})",
         )
     elif ios_score > android_score:
         return PlatformDetectionResult(
             platform=Platform.IOS,
             matched_indicators=matched,
-            reason=f"iOS sinyalleri baskın (skor: {ios_score} vs {android_score})",
+            reason=f"iOS signals dominate (score: {ios_score} vs {android_score})",
         )
     else:
         return PlatformDetectionResult(
             platform=Platform.UNKNOWN,
             matched_indicators=matched,
-            reason=f"Eşit sinyaller: Android={android_score}, iOS={ios_score}",
+            reason=f"Equal signals: Android={android_score}, iOS={ios_score}",
         )

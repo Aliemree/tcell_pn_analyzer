@@ -12,35 +12,35 @@ const SEVERITY_CONFIG: Record<
   { label: string; color: string; bg: string; border: string; icon: string }
 > = {
   critical: {
-    label: "KRİTİK",
+    label: "CRITICAL",
     color: "text-red-300",
     bg: "bg-red-500/20",
     border: "border-red-500/40",
     icon: "🔴",
   },
   high: {
-    label: "YÜKSEK",
+    label: "HIGH",
     color: "text-orange-300",
     bg: "bg-orange-500/20",
     border: "border-orange-500/40",
     icon: "🟠",
   },
   medium: {
-    label: "ORTA",
+    label: "MEDIUM",
     color: "text-yellow-300",
     bg: "bg-yellow-500/20",
     border: "border-yellow-500/40",
     icon: "🟡",
   },
   low: {
-    label: "DÜŞÜK",
+    label: "LOW",
     color: "text-blue-300",
     bg: "bg-blue-500/20",
     border: "border-blue-500/40",
     icon: "🔵",
   },
   info: {
-    label: "BİLGİ",
+    label: "INFO",
     color: "text-gray-400",
     bg: "bg-gray-500/20",
     border: "border-gray-500/40",

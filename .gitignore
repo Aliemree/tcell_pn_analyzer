@@ -33,6 +33,7 @@ frontend/.turbo/
 *.log
 npm-debug.log*
 
+
 # ── Data (real user logs) ──
 data/
 test_log/
@@ -50,3 +51,5 @@ __MACOSX/
 *.zipfrontend/tsconfig.tsbuildinfo
 
 .*zip
+*.claude
+*.test_log

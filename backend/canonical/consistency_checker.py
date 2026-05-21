@@ -39,23 +39,23 @@ def check_consistency(
     if state.pn_state in (PnState.RECEIVED, PnState.OUTGOING) and classification == "PN_FAILURE":
         conflicts.append(ConflictDetail(
             rule_id="RULE_01",
-            description="PN alındı ancak classification PN_FAILURE olarak verilmiş",
+            description="PN was received but classification was set to PN_FAILURE",
             field_a="pn_state", value_a=state.pn_state.value,
             field_b="classification", value_b=classification,
             severity="error",
-            resolution="Classification override edildi",
+            resolution="Classification was overridden",
         ))
         corrections.append(AutoCorrection(
             field="classification",
             old_value=classification,
             new_value="UNKNOWN_FAILURE",
-            reason="PN alındığı kanıtlandığı halde PN_FAILURE verilemez",
+            reason="PN_FAILURE cannot be used when PN receipt is proven",
         ))
         final_cls = "UNKNOWN_FAILURE"
 
     # RULE_02: pn_state=INFERRED → confidence should be limited (warning only)
     if state.pn_state == PnState.INFERRED and "PN" in classification:
-        warnings.append("PN dolaylı kanıtla çıkarıldı — kesin ifade kullanılmamalı")
+        warnings.append("PN was inferred from indirect evidence — avoid definitive wording")
 
     # RULE_03: ui_state=SHOWN → can't be "UI_NOT_SHOWN" type classification
     # (Currently no such classification exists, but check defensively)
@@ -64,51 +64,51 @@ def check_consistency(
     if state.token_state == TokenState.READY and classification == "RACE_CONDITION":
         conflicts.append(ConflictDetail(
             rule_id="RULE_04",
-            description="Token hazır ancak classification RACE_CONDITION",
+            description="Token is ready but classification is RACE_CONDITION",
             field_a="token_state", value_a="READY",
             field_b="classification", value_b=classification,
             severity="warning",
-            resolution="Token hazır olmasına rağmen race condition varsa geçici eksiklik olabilir — uyarı",
+            resolution="If token is ready, the race condition may have been transient — warning",
         ))
-        warnings.append("Token nihayetinde hazır durumda — race condition geçici olmuş olabilir")
+        warnings.append("Token is eventually ready — the race condition may have been transient")
 
     # RULE_05: token_state=DELAYED → TOKEN_DELAY classification valid ✓ (validation)
 
-    # RULE_06: xmpp_state=CONNECTED → primary root cause XMPP_FAILURE olamaz
+    # RULE_06: xmpp_state=CONNECTED → primary root cause cannot be XMPP_FAILURE
     if state.xmpp_state == XmppState.CONNECTED and classification == "XMPP_FAILURE":
         conflicts.append(ConflictDetail(
             rule_id="RULE_06",
-            description="XMPP bağlantı kurulmuş ancak classification XMPP_FAILURE",
+            description="XMPP connection was established but classification is XMPP_FAILURE",
             field_a="xmpp_state", value_a="CONNECTED",
             field_b="classification", value_b=classification,
             severity="error",
-            resolution="Classification override edildi",
+            resolution="Classification was overridden",
         ))
         corrections.append(AutoCorrection(
             field="classification",
             old_value=classification,
             new_value="UNKNOWN_FAILURE",
-            reason="XMPP bağlantısı başarılıysa XMPP_FAILURE olamaz",
+            reason="XMPP_FAILURE cannot be used when XMPP connection succeeded",
         ))
         final_cls = "UNKNOWN_FAILURE"
 
-    # RULE_07: ice=CONNECTED + media=ESTABLISHED → ICE_FAILURE/MEDIA_FAILURE olamaz
+    # RULE_07: ice=CONNECTED + media=ESTABLISHED → cannot be ICE_FAILURE/MEDIA_FAILURE
     if (state.ice_state == IceState.CONNECTED and
             state.media_state == MediaState.ESTABLISHED and
             classification in ("ICE_FAILURE", "MEDIA_FAILURE", "NETWORK_FAILURE")):
         conflicts.append(ConflictDetail(
             rule_id="RULE_07",
-            description="ICE ve Media başarılı ancak classification hata bildiriyor",
+            description="ICE and Media succeeded but classification reports a failure",
             field_a="ice_state+media_state", value_a="CONNECTED+ESTABLISHED",
             field_b="classification", value_b=classification,
             severity="error",
-            resolution="Classification CALL_SUCCESS olarak düzeltildi",
+            resolution="Classification was corrected to CALL_SUCCESS",
         ))
         corrections.append(AutoCorrection(
             field="classification",
             old_value=classification,
             new_value="CALL_SUCCESS",
-            reason="ICE bağlantısı ve media akışı kurulmuşsa çağrı başarılı",
+            reason="If ICE connection and media flow are established, the call is successful",
         ))
         final_cls = "CALL_SUCCESS"
 
@@ -119,26 +119,26 @@ def check_consistency(
 
     # RULE_09: No evidence → confidence can't be >60 (handled in confidence calculator)
     if evidence_count == 0:
-        warnings.append("Kanıt satırı bulunamadı — güven skoru sınırlı olacak")
+        warnings.append("No evidence lines found — confidence score will be limited")
 
     # RULE_10: Very few call events → INSUFFICIENT_LOG_DATA
     if call_event_count < 3 and classification not in ("CALL_SUCCESS", "UNKNOWN_FAILURE"):
         conflicts.append(ConflictDetail(
             rule_id="RULE_10",
-            description="Çok az çağrı event'i var, yeterli veri yok",
+            description="Too few call events; data is insufficient",
             field_a="call_event_count", value_a=str(call_event_count),
             field_b="classification", value_b=classification,
             severity="warning",
-            resolution="Yetersiz veri uyarısı eklendi",
+            resolution="Insufficient data warning was added",
         ))
-        warnings.append(f"Sadece {call_event_count} çağrı event'i tespit edildi — sonuç güvenilirliği düşük")
+        warnings.append(f"Only {call_event_count} call events were detected — result reliability is low")
 
     # RULE_11: Can't be both CALL_SUCCESS and CALL_FAILED simultaneously
     # (Single classification, so this is about secondary_issues alignment)
 
     # RULE_12: CALL_MISSED should have PN/UI/token context
     if classification == "CALL_MISSED" and state.pn_state == PnState.UNKNOWN:
-        warnings.append("Cevapsız çağrı tespit edildi ancak PN durumu bilinmiyor — neden cevaplanmadığı belirsiz")
+        warnings.append("A missed call was detected, but PN state is unknown — the reason it was not answered is unclear")
 
     is_consistent = len(conflicts) == 0
     return ConsistencyResult(

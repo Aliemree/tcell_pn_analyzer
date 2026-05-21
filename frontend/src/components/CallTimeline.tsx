@@ -97,7 +97,7 @@ export default function CallTimeline({ timeline }: CallTimelineProps) {
                   {entry.timestamp}
                 </span>
               </div>
-              <p className="text-sm text-gray-200 mt-0.5">
+              <p className="text-sm mt-0.5 text-gray-200">
                 {entry.description}
               </p>
             </div>

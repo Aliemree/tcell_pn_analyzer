@@ -44,7 +44,7 @@ export default function ScanPage() {
         setCriticalResult(res);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Tarama başarısız.");
+      setError(err instanceof Error ? err.message : "Scan failed.");
     } finally {
       setLoading(false);
     }
@@ -60,9 +60,9 @@ export default function ScanPage() {
   return (
     <main className="max-w-5xl mx-auto px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-100">🔬 Tam Dosya Tarama</h1>
+        <h1 className="text-2xl font-bold text-gray-100">🔬 Full File Scan</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Log dosyasındaki tüm VoIP oturumlarını otomatik tarayıp raporlar.
+          Automatically scans and reports all VoIP sessions in the log file.
         </p>
       </div>
 
@@ -91,20 +91,20 @@ export default function ScanPage() {
               <div>
                 <p className="text-3xl mb-2">✅</p>
                 <p className="text-gray-200 font-semibold">{file.name}</p>
-                <p className="text-xs text-gray-500 mt-1">{(file.size / 1024).toFixed(1)} KB • Dosya hazır</p>
+                <p className="text-xs text-gray-500 mt-1">{(file.size / 1024).toFixed(1)} KB • File ready</p>
               </div>
             ) : (
               <div>
                 <p className="text-4xl mb-3">📂</p>
-                <p className="text-gray-300 font-medium">Log dosyasını sürükleyin veya tıklayın</p>
-                <p className="text-xs text-gray-500 mt-1">.txt, .log veya .zip</p>
+                <p className="text-gray-300 font-medium">Drop or click to select a log file</p>
+                <p className="text-xs text-gray-500 mt-1">.txt, .log or .zip</p>
               </div>
             )}
           </div>
 
           {/* Mode Selection */}
           <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-3">Tarama Modu</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-3">Scan Mode</p>
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => setMode("all")}
@@ -115,8 +115,8 @@ export default function ScanPage() {
                 }`}
               >
                 <div className="text-lg mb-1">📊</div>
-                <div className="text-sm font-semibold text-gray-200">Tam Tarama</div>
-                <div className="text-xs text-gray-500 mt-1">Tüm oturumları analiz et, istatistik çıkar</div>
+                <div className="text-sm font-semibold text-gray-200">Full Scan</div>
+                <div className="text-xs text-gray-500 mt-1">Analyze all sessions and generate statistics</div>
               </button>
               <button
                 onClick={() => setMode("critical")}
@@ -127,8 +127,8 @@ export default function ScanPage() {
                 }`}
               >
                 <div className="text-lg mb-1">🚨</div>
-                <div className="text-sm font-semibold text-gray-200">Kritik Vaka Tarama</div>
-                <div className="text-xs text-gray-500 mt-1">Sadece kritik sorunları bul ve raporla</div>
+                <div className="text-sm font-semibold text-gray-200">Critical Case Scan</div>
+                <div className="text-xs text-gray-500 mt-1">Find and report critical issues only</div>
               </button>
             </div>
           </div>
@@ -150,10 +150,10 @@ export default function ScanPage() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                Taranıyor...
+                Scanning...
               </span>
             ) : (
-              `🔍 ${mode === "all" ? "Tam Taramayı" : "Kritik Taramayı"} Başlat`
+              `🔍 ${mode === "all" ? "Start Full Scan" : "Start Critical Scan"}`
             )}
           </button>
         </div>
@@ -163,24 +163,24 @@ export default function ScanPage() {
       {fullResult && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-200">Tarama Sonuçları</h2>
+            <h2 className="text-lg font-bold text-gray-200">Scan Results</h2>
             <button onClick={handleReset} className="px-4 py-2 bg-[var(--bg-card)] border border-gray-700 rounded-lg text-sm text-gray-400 hover:text-blue-400 hover:border-blue-500/50 transition-colors">
-              + Yeni Tarama
+              + New Scan
             </button>
           </div>
 
           {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <StatCard label="Toplam Oturum" value={fullResult.detected_call_sessions} color="blue" />
-            <StatCard label="Başarılı" value={fullResult.success_count} color="green" />
-            <StatCard label="Başarısız" value={fullResult.failure_count} color="red" />
-            <StatCard label="Başarı Oranı" value={fullResult.detected_call_sessions > 0 ? `${Math.round((fullResult.success_count / fullResult.detected_call_sessions) * 100)}%` : "—"} color="amber" />
+            <StatCard label="Total Sessions" value={fullResult.detected_call_sessions} color="blue" />
+            <StatCard label="Successful" value={fullResult.success_count} color="green" />
+            <StatCard label="Failed" value={fullResult.failure_count} color="red" />
+            <StatCard label="Success Rate" value={fullResult.detected_call_sessions > 0 ? `${Math.round((fullResult.success_count / fullResult.detected_call_sessions) * 100)}%` : "—"} color="amber" />
           </div>
 
           {/* Root Cause Distribution */}
           {Object.keys(fullResult.root_cause_distribution).length > 0 && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Kök Neden Dağılımı</h3>
+              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Root Cause Distribution</h3>
               <div className="space-y-2">
                 {Object.entries(fullResult.root_cause_distribution)
                   .sort(([, a], [, b]) => b - a)
@@ -206,7 +206,7 @@ export default function ScanPage() {
           {fullResult.sessions.length > 0 && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-700">
-                <h3 className="text-sm font-semibold text-gray-400">Oturum Listesi ({fullResult.sessions.length})</h3>
+                <h3 className="text-sm font-semibold text-gray-400">Session List ({fullResult.sessions.length})</h3>
               </div>
               <div className="divide-y divide-gray-700/50 max-h-[500px] overflow-y-auto">
                 {fullResult.sessions.map((s, i) => (
@@ -216,7 +216,7 @@ export default function ScanPage() {
                       <div className="flex items-center gap-2 mb-1">
                         <ClassificationBadge classification={s.classification} />
                         <SeverityBadge severity={s.severity} />
-                        {s.is_critical && <span className="text-xs px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30">KRİTİK</span>}
+                        {s.is_critical && <span className="text-xs px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30">CRITICAL</span>}
                       </div>
                       <div className="flex items-center gap-3 text-xs text-gray-500">
                         {s.start_time && <span>⏱ {s.start_time}</span>}
@@ -238,23 +238,23 @@ export default function ScanPage() {
       {criticalResult && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-200">Kritik Vaka Tarama Sonuçları</h2>
+            <h2 className="text-lg font-bold text-gray-200">Critical Case Scan Results</h2>
             <button onClick={handleReset} className="px-4 py-2 bg-[var(--bg-card)] border border-gray-700 rounded-lg text-sm text-gray-400 hover:text-blue-400 hover:border-blue-500/50 transition-colors">
-              + Yeni Tarama
+              + New Scan
             </button>
           </div>
 
           {/* Stats */}
           <div className="grid grid-cols-3 gap-3">
-            <StatCard label="Toplam Oturum" value={criticalResult.total_sessions} color="blue" />
-            <StatCard label="Kritik Vaka" value={criticalResult.critical_sessions} color="red" />
-            <StatCard label="Kritik Oran" value={criticalResult.total_sessions > 0 ? `${Math.round((criticalResult.critical_sessions / criticalResult.total_sessions) * 100)}%` : "0%"} color="amber" />
+            <StatCard label="Total Sessions" value={criticalResult.total_sessions} color="blue" />
+            <StatCard label="Critical Cases" value={criticalResult.critical_sessions} color="red" />
+            <StatCard label="Critical Rate" value={criticalResult.total_sessions > 0 ? `${Math.round((criticalResult.critical_sessions / criticalResult.total_sessions) * 100)}%` : "0%"} color="amber" />
           </div>
 
           {/* Top Issues */}
           {criticalResult.top_issues.length > 0 && (
             <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-5">
-              <h3 className="text-sm font-semibold text-red-400 mb-3">Tespit Edilen Sorunlar</h3>
+              <h3 className="text-sm font-semibold text-red-400 mb-3">Detected Issues</h3>
               <ul className="space-y-1">
                 {criticalResult.top_issues.map((issue, i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-red-300">
@@ -268,7 +268,7 @@ export default function ScanPage() {
           {/* Grouped by Classification */}
           {Object.keys(criticalResult.grouped_by_classification).length > 0 && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Sınıflandırmaya Göre</h3>
+              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">By Classification</h3>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                 {Object.entries(criticalResult.grouped_by_classification).sort(([,a],[,b]) => b - a).map(([cls, count]) => (
                   <div key={cls} className="flex items-center justify-between bg-[var(--bg-primary)] rounded-lg border border-gray-700 px-3 py-2">
@@ -284,7 +284,7 @@ export default function ScanPage() {
           {criticalResult.critical_cases.length > 0 && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-700">
-                <h3 className="text-sm font-semibold text-gray-400">Kritik Vakalar ({criticalResult.critical_cases.length})</h3>
+                <h3 className="text-sm font-semibold text-gray-400">Critical Cases ({criticalResult.critical_cases.length})</h3>
               </div>
               <div className="divide-y divide-gray-700/50 max-h-[500px] overflow-y-auto">
                 {criticalResult.critical_cases.map((c, i) => (
@@ -296,8 +296,8 @@ export default function ScanPage() {
                     </div>
                     <p className="text-sm text-gray-300 mb-2">{c.short_summary}</p>
                     <div className="flex items-center gap-3 text-xs text-gray-500">
-                      <span>📊 {c.evidence_count} kanıt</span>
-                      <span>🎯 Güven: {c.confidence.toFixed(0)}%</span>
+                      <span>📊 {c.evidence_count} evidence</span>
+                      <span>🎯 Confidence: {c.confidence.toFixed(0)}%</span>
                       {c.timestamp && <span>⏱ {c.timestamp}</span>}
                     </div>
                     {c.issue_codes.length > 0 && (

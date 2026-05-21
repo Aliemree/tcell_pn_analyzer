@@ -58,11 +58,16 @@ EVENT_CATEGORY_MAP: dict[EventType, str] = {
     EventType.CALL_ERROR: "CALL_STATE",
     EventType.JINGLE_TIMEOUT: "SIGNALING",
     EventType.JS_CRASH: "CRASH",
-    EventType.SETUP_TIME: "TIMING",
     EventType.NETWORK_INFO: "NETWORK",
     EventType.GSM_ACTIVE: "NETWORK",
     EventType.TRANSPORT_EMPTY: "NETWORK",
     EventType.CALL_ANALYTICS: "ANALYTICS",
+    # iOS NSE
+    EventType.NSE_PN_RECEIVED: "PN",
+    EventType.NSE_XMPP_CONNECTED: "XMPP",
+    EventType.NSE_XMPP_DISCONNECTED: "XMPP",
+    EventType.NSE_COMPLETED: "PN",
+    EventType.NSE_PN_DISPLAYED: "PN",
 }
 
 
@@ -98,6 +103,11 @@ RULES: list[PatternRule] = [
 
     (re.compile(r"P2PCallManager\s+handleMissedCallNotification\s+callId:\s*(?P<call_id>[a-f0-9\-]+)"),
      EventType.MISSED_CALL_PN, _extract_meta),
+
+
+    # VoipPnFetcher incoming call handled successfully (Android)
+    (re.compile(r"VoipPnFetcher\s+incoming\s+call\s+handled\s+successfully\s+for\s+callId:\s*(?P<call_id>[a-f0-9\-]+)"),
+     EventType.TOKEN_READY, _extract_meta),
 
     # ── Push Notification (iOS) ──
     (re.compile(r"NotificationActionHandler.*VoIP\s+to\s+Local\s+Notification"),
@@ -148,8 +158,10 @@ RULES: list[PatternRule] = [
      EventType.APP_LAUNCH, None),
 
     # ── Token (Android) ──
-    (re.compile(r"VoipPnFetcher\s+Checking\s+incoming\s+call\s*-\s*hasToken:\s*(?P<has_token>true|false).*callId:\s*(?P<call_id>[a-f0-9\-]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
+    (re.compile(r"VoipPnFetcher\s+Checking\s+incoming\s+call\s*-\s*hasToken:\s*true.*callId:\s*(?P<call_id>[a-f0-9\-]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
      EventType.TOKEN_READY, _extract_meta),
+    (re.compile(r"VoipPnFetcher\s+Checking\s+incoming\s+call\s*-\s*hasToken:\s*false.*callId:\s*(?P<call_id>[a-f0-9\-]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
+     EventType.TOKEN_MISSING, _extract_meta),
 
     (re.compile(r"P2PCallManager\s+Token\s+is\s+null\s+or\s+empty"),
      EventType.TOKEN_MISSING, None),
@@ -383,7 +395,7 @@ RULES: list[PatternRule] = [
     (re.compile(r"XMPPMessaging.*Message\s+with\s+ID:\s*\S+\s+received\s+and\s+messageType:\s*BIPMessageTypeConferenceP2PInitiate"),
      EventType.CALL_INITIATE, None),
 
-    (re.compile(r"CallModule.*Message.*Initiate\s+Message\s+received\s+from:\s*(?P<from_jid>[^\s,]+).*roomName:\s*(?P<room_name>[^\s,]+)"),
+    (re.compile(r"CallModule.*Message.*Initiate\s+Message\s+received\s+from:\s*(?P<from_jid>[^\s,]+)"),
      EventType.CALL_INITIATE, _extract_meta),
 
     # ── iOS XMPP Connection lifecycle ──
@@ -427,12 +439,6 @@ RULES: list[PatternRule] = [
     (re.compile(r"P2P\s+PC\s+state\s+is\s+now\s+connected.*ICE"),
      EventType.ICE_CONNECTED, None),
 
-    # ── Setup Timing Events ──
-    (re.compile(r"CallSetupTimeHelper\s+(?P<timing_type>coldStartTime|ringing\s+time|Splash\s+Screen\s+time|Ice\s+Connection\s+Time|Call\s+setup\s+time|Call\s+duration\s+time|JoinedTime)\s+took\s*(?:ms)?:?\s*(?P<duration_value>[\d.]+)\s*(?P<duration_unit>millisecond|second|ms)?"),
-     EventType.SETUP_TIME, _extract_meta),
-
-    (re.compile(r"CallModule.*Setup\s+Time.*(?P<timing_type>Splash\s+screen|Join\s+duration|Call\s+setup)\s+.*took\s+(?P<duration_value>[\d.]+)\s+seconds"),
-     EventType.SETUP_TIME, _extract_meta),
 
     # ── Call Analytics Summary (Android) ──
     (re.compile(r"CallAnalytics\s+handleGroupCall.*state=.*\$(?P<call_state>\w+)@.*name=(?P<room_name>[^\s,]+).*callEndReason=(?P<end_reason>\w+)"),
@@ -505,6 +511,32 @@ RULES: list[PatternRule] = [
 
     (re.compile(r"Linphone.*Registration.*failed"),
      EventType.XMPP_ERROR, None),
+
+    # ━━━━━━ iOS NSE (Notification Service Extension) RULES ━━━━━━━━━━
+
+    # NSE received a PN (typo "reseived" is in the actual BiP NSE source)
+    (re.compile(r"\[NSE\]:\s+res[ée]ived\s+a\s+new\s+PN\s+with\s+identifier:\s*(?P<identifier>[A-Z0-9\-]+)"),
+     EventType.NSE_PN_RECEIVED, _extract_meta),
+
+    # NSE completed its lifecycle successfully
+    (re.compile(r"\[NSE\]\s+completeNSE\s+token:\s*(?P<txn_id>\S+)"),
+     EventType.NSE_COMPLETED, _extract_meta),
+
+    # DelayedOperation: completeNSEOperation SUCCESS/FAILURE
+    (re.compile(r"\[DelayedOperation\]:\s+completeNSEOperation\s+has\s+been\s+run\s+for\s+(?P<txn_id>\S+)\.\s+SUCCESS:\s+(?P<success>true|false)"),
+     EventType.NSE_COMPLETED, _extract_meta),
+
+    # NSE XMPP connected
+    (re.compile(r"\[NSE\]\s+XMPP\.\s+connected"),
+     EventType.NSE_XMPP_CONNECTED, None),
+
+    # NSE XMPP disconnected (captures error string if present)
+    (re.compile(r"\[NSE\]\s+xmppStreamDidDisconnect\s+with\s+error:\s*(?P<error>.+)"),
+     EventType.NSE_XMPP_DISCONNECTED, _extract_meta),
+
+    # KPI: notification displayed to user
+    (re.compile(r"\[NotificationKPI\]\s+\[Storage\]:\s+KPI\s+status\s+has\s+been\s+added\s+id:\s*(?P<txn_id>\S+)\s+event:\s+Displayed"),
+     EventType.NSE_PN_DISPLAYED, _extract_meta),
 ]
 
 
@@ -566,7 +598,7 @@ def extract_events(parsed_lines: list[ParsedLine]) -> list[LogEvent]:
 
                 # Allow certain events to have duplicates (timing, termination)
                 dedup_exempt = {
-                    EventType.SETUP_TIME, EventType.CALL_TERMINATED,
+                    EventType.CALL_TERMINATED,
                     EventType.XMPP_CONNECTING, EventType.NETWORK_INFO,
                     EventType.CALL_MISSED,
                 }

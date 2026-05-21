@@ -1,3 +1,16 @@
+export interface CanonicalState {
+  pn_state?: string | null;
+  ui_state?: string | null;
+  token_state?: string | null;
+  xmpp_state?: string | null;
+  signaling_state?: string | null;
+  ice_state?: string | null;
+  media_state?: string | null;
+  crash_state?: string | null;
+  network_state?: string | null;
+  termination_state?: string | null;
+}
+
 export interface TimelineEntry {
   timestamp: string;
   event_type: string;
@@ -7,7 +20,7 @@ export interface TimelineEntry {
 
 export interface ConsistencyResult {
   is_consistent: boolean;
-  detected_conflicts: { field: string; expected: string; actual: string; rule: string }[];
+  detected_conflicts: unknown[];
   auto_corrected_fields: { field: string; old_value: string; new_value: string; reason: string }[];
   warnings: string[];
   final_safe_classification: string | null;
@@ -40,10 +53,10 @@ export interface AnalysisResult {
   timeline: TimelineEntry[];
   explanation: string;
   platform: string;
-  call_duration_sec: number | null;
   event_count: number;
   time_range: string | null;
   pn_status: string | null;
+  pn_timestamp: string | null;
   token_status: string | null;
   xmpp_status: string | null;
   ice_status: string | null;
@@ -51,13 +64,22 @@ export interface AnalysisResult {
   structured_report: string | null;
   secondary_issues: string[];
   // B/A Client info
-  caller_msisdn: string | null;    // B client (log sahibi)
-  callee_msisdn: string | null;    // A client (karşı taraf)
+  caller_msisdn: string | null;    // B client (log owner)
+  callee_msisdn: string | null;    // A client (remote party)
   call_direction: string | null;   // "outgoing" | "incoming"
-  call_resume_count: number;       // Arama süresince uygulamanın yeniden aktif olma sayısı
+  call_resume_count: number;       // Number of times the app re-activated during the call
+  // BIP VoIP Protocol fields
+  call_number: number | null;
+  call_start_time: string | null;
+  answer_time: string | null;
+  call_end_reason: string | null;
+  call_end_subreason: string | null;
+  os_type: string | null;
+  os_version: string | null;
   consistency?: ConsistencyResult | null;
   confidence?: ConfidenceBreakdown | null;
   action_items?: ActionItem[];
+  canonical_state?: CanonicalState | null;
 }
 
 export interface UploadResponse {
@@ -113,6 +135,16 @@ export interface TxnAnalysisResponse {
   total_events: number;
   secondary_issues: string[];
   analysis_result?: AnalysisResult | null;
+  pn_phase_timings?: PnPhaseTimings | null;
+}
+
+export interface PnPhaseTimings {
+  pn_received_at: string;
+  initiate_received_ms: number | null;
+  token_check_ms: number | null;
+  token_ready_ms: number | null;
+  token_was_delayed: boolean;
+  token_not_received: boolean;
 }
 
 const API_BASE = "/api";
@@ -191,6 +223,11 @@ export interface AnalyzeCaseResponse {
   total_sessions: number;
   filters_applied?: Record<string, string | null> | null;
   history_id?: number | null;
+  /** Populated in both TXN and TIME modes (top-level, not inside analysis_result) */
+  canonical_state?: CanonicalState | null;
+  enriched_events?: unknown[] | null;
+  evidence_lines?: unknown[] | null;
+  pn_phase_timings?: PnPhaseTimings | null;
 }
 
 export async function analyzeCase(
@@ -284,7 +321,6 @@ export interface UploadPreviewResponse {
   crash_related_lines_count: number;
   network_related_lines_count: number;
   call_related_lines_count: number;
-  possible_call_sessions_count: number;
   parse_warnings: string[];
   security_warnings: string[];
   pii_detected: boolean;
@@ -370,6 +406,7 @@ export interface CriticalCase {
 export interface CriticalScanResponse {
   success: boolean;
   total_sessions: number;
+  /** Count of critical sessions (not the list — see critical_cases for the list) */
   critical_sessions: number;
   grouped_by_classification: Record<string, number>;
   top_issues: string[];
@@ -395,6 +432,7 @@ export interface SessionSummary {
   severity: string;
   confidence: number;
   is_critical: boolean;
+  identifiers?: unknown | null;
 }
 
 export interface FullScanResponse {

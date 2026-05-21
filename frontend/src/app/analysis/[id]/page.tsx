@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import ClassificationBadge from "@/components/ClassificationBadge";
 import PnStatusBadge from "@/components/PnStatusBadge";
 import ConfidenceMeter from "@/components/ConfidenceMeter";
 import CallTimeline from "@/components/CallTimeline";
 import { AnalysisResult, getReport } from "@/lib/api";
+import { getPnIssueLabel } from "@/lib/pn";
 
 interface HistoryDetail {
   id: number;
@@ -26,13 +26,13 @@ interface HistoryDetail {
 type Tab = "summary" | "timeline" | "rootcause" | "technical" | "actions" | "report" | "raw";
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: "summary", label: "Özet", icon: "📋" },
+  { key: "summary", label: "Summary", icon: "📋" },
   { key: "timeline", label: "Timeline", icon: "⏱" },
-  { key: "rootcause", label: "Kök Neden", icon: "🔍" },
-  { key: "technical", label: "Teknik Detay", icon: "⚙️" },
-  { key: "actions", label: "Aksiyonlar", icon: "🎯" },
-  { key: "report", label: "Rapor", icon: "📄" },
-  { key: "raw", label: "Ham Veri", icon: "🗂" },
+  { key: "rootcause", label: "Root Cause", icon: "🔍" },
+  { key: "technical", label: "Technical", icon: "⚙️" },
+  { key: "actions", label: "Actions", icon: "🎯" },
+  { key: "report", label: "Report", icon: "📄" },
+  { key: "raw", label: "Raw Data", icon: "🗂" },
 ];
 
 export default function AnalysisDetailPage() {
@@ -81,9 +81,9 @@ export default function AnalysisDetailPage() {
     setReportLoading(true);
     try {
       const data = await getReport(id, type);
-      setReportContent(data.content || "Rapor bulunamadı.");
+      setReportContent(data.content || "Report not found.");
     } catch {
-      setReportContent("Rapor yüklenemedi.");
+      setReportContent("Failed to load report.");
     }
     setReportLoading(false);
   };
@@ -92,7 +92,7 @@ export default function AnalysisDetailPage() {
     return (
       <main className="max-w-5xl mx-auto px-4 py-10 text-center">
         <div className="inline-block w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-gray-500 mt-4">Analiz yükleniyor...</p>
+        <p className="text-gray-500 mt-4">Loading analysis...</p>
       </main>
     );
   }
@@ -101,10 +101,10 @@ export default function AnalysisDetailPage() {
     return (
       <main className="max-w-5xl mx-auto px-4 py-10">
         <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-6 text-center">
-          <p className="text-red-400 text-lg mb-2">Analiz bulunamadı</p>
-          <p className="text-gray-500 text-sm">{error || `ID #${id} için kayıt mevcut değil.`}</p>
+          <p className="text-red-400 text-lg mb-2">Analysis not found</p>
+          <p className="text-gray-500 text-sm">{error || `No record found for ID #${id}.`}</p>
           <Link href="/history" className="inline-block mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm">
-            ← Geçmişe Dön
+            ← Back to History
           </Link>
         </div>
       </main>
@@ -117,71 +117,68 @@ export default function AnalysisDetailPage() {
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <div className="flex items-center gap-3 mb-2">
-            <Link href="/history" className="text-gray-500 hover:text-gray-300 text-sm">← Geçmiş</Link>
+            <Link href="/history" className="text-gray-500 hover:text-gray-300 text-sm">← History</Link>
             <span className="text-gray-700">/</span>
             <span className="text-gray-400 text-sm font-mono">#{detail.id}</span>
           </div>
-          <h1 className="text-2xl font-bold text-gray-100">Analiz Detayı</h1>
+          <h1 className="text-2xl font-bold text-gray-100">Analysis Detail</h1>
           <p className="text-gray-500 text-sm mt-1">
-            {detail.filename || "Dosya adı bilinmiyor"} • {detail.mode} modu
+            {detail.filename || "Unknown filename"} • {detail.mode} mode
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">
-          {detail.classification && <ClassificationBadge classification={detail.classification} />}
+          <PnStatusBadge
+            status={result?.pn_status || detail.pn_status || "UNKNOWN"}
+            issue={getPnIssueLabel(result || { classification: detail.classification })}
+            compact
+          />
           <span className="text-xs text-gray-500">
-            {detail.created_at ? new Date(detail.created_at + "Z").toLocaleString("tr-TR") : "—"}
+            {detail.created_at ? new Date(detail.created_at + "Z").toLocaleString("en-US") : "—"}
           </span>
         </div>
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-        <InfoCard label="Sınıflandırma" value={detail.classification || "—"} color={getClsColor(detail.classification)} />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <InfoCard label="PN Status" value={detail.pn_status || "—"} color={getPnColor(detail.pn_status)} />
-        <InfoCard label="Event Sayısı" value={String(detail.event_count || 0)} color="blue" />
-        <InfoCard label="Mod" value={detail.mode.toUpperCase()} color="gray" />
+        <InfoCard label="Events" value={String(detail.event_count || 0)} color="blue" />
+        <InfoCard label="Mode" value={detail.mode.toUpperCase()} color="gray" />
         <InfoCard label="TxnID" value={detail.txn_id || "—"} color="cyan" mono />
       </div>
 
       {/* B/A Client & Call Info */}
-      {result && (result.caller_msisdn || result.callee_msisdn || result.room_name || result.call_duration_sec) && (
+      {result && (result.caller_msisdn || result.callee_msisdn || result.room_name) && (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
           {result.caller_msisdn && (
             <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-3">
-              <div className="text-[10px] uppercase tracking-wider text-blue-400/70 mb-1">B Client (Log Sahibi)</div>
-              <span className="text-sm font-mono font-bold text-blue-300">{result.caller_msisdn}</span>
+              <div className="text-[10px] uppercase tracking-wider text-blue-400/70 mb-1">B Client (Log Owner)</div>
+              <span className="text-sm font-mono font-bold text-blue-300" title={result.caller_msisdn}>{result.caller_msisdn}</span>
             </div>
           )}
           {result.callee_msisdn && (
             <div className="bg-purple-500/5 border border-purple-500/20 rounded-lg p-3">
-              <div className="text-[10px] uppercase tracking-wider text-purple-400/70 mb-1">A Client (Karşı Taraf)</div>
-              <span className="text-sm font-mono font-bold text-purple-300">{result.callee_msisdn}</span>
+              <div className="text-[10px] uppercase tracking-wider text-purple-400/70 mb-1">A Client (Remote Party)</div>
+              <span className="text-sm font-mono font-bold text-purple-300" title={result.callee_msisdn}>{result.callee_msisdn}</span>
             </div>
           )}
           {result.call_direction && (
             <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg p-3">
-              <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Arama Yönü</div>
+              <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Call Direction</div>
               <span className={`text-sm font-bold ${result.call_direction === "outgoing" ? "text-green-400" : "text-orange-400"}`}>
-                {result.call_direction === "outgoing" ? "📤 Giden Arama" : "📥 Gelen Arama"}
+                {result.call_direction === "outgoing" ? "📤 Outgoing" : "📥 Incoming"}
               </span>
-            </div>
-          )}
-          {result.call_duration_sec != null && result.call_duration_sec > 0 && (
-            <div className="bg-yellow-500/5 border border-yellow-500/20 rounded-lg p-3">
-              <div className="text-[10px] uppercase tracking-wider text-yellow-400/70 mb-1">Arama Süresi</div>
-              <span className="text-lg font-black text-yellow-300">{result.call_duration_sec >= 60 ? `${Math.floor(result.call_duration_sec / 60)}dk ${Math.round(result.call_duration_sec % 60)}sn` : `${Math.round(result.call_duration_sec)}sn`}</span>
             </div>
           )}
           {result.call_resume_count > 0 && (
             <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-3">
-              <div className="text-[10px] uppercase tracking-wider text-red-400/70 mb-1">Uygulama Yeniden Aktif</div>
-              <span className="text-sm font-bold text-red-300">🔄 {result.call_resume_count} kez</span>
+              <div className="text-[10px] uppercase tracking-wider text-red-400/70 mb-1">App Re-Activate</div>
+              <span className="text-sm font-bold text-red-300">🔄 {result.call_resume_count}×</span>
             </div>
           )}
           {result.room_name && (
             <div className="col-span-2 md:col-span-3 bg-gray-500/5 border border-gray-600/30 rounded-lg p-3">
               <div className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">Room Name</div>
-              <span className="text-xs font-mono text-gray-300 break-all">{result.room_name}</span>
+              <span className="text-xs font-mono text-gray-300 break-all" title={result.room_name}>{result.room_name}</span>
             </div>
           )}
         </div>
@@ -191,7 +188,7 @@ export default function AnalysisDetailPage() {
       {result?.confidence && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-4 mb-6">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs uppercase tracking-wider text-gray-500 font-semibold">Güven Skoru</span>
+            <span className="text-xs uppercase tracking-wider text-gray-500 font-semibold">Confidence Score</span>
             <span className="text-sm font-bold text-gray-300">{Math.round(result.confidence.total_score)}/100</span>
           </div>
           <ConfidenceMeter score={result.confidence.total_score} size="lg" />
@@ -240,25 +237,25 @@ function SummaryTab({ detail, result }: { detail: HistoryDetail; result: Analysi
     <div className="space-y-4">
       {detail.summary && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Özet</h3>
+          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Summary</h3>
           <p className="text-gray-200 text-lg leading-relaxed">{detail.summary}</p>
         </div>
       )}
       {result?.root_cause && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Kök Neden</h3>
+          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Root Cause</h3>
           <p className="text-gray-300">{result.root_cause}</p>
         </div>
       )}
       {result?.explanation && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Detaylı Açıklama</h3>
+          <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-2">Detailed Explanation</h3>
           <p className="text-gray-300 text-sm leading-relaxed">{result.explanation}</p>
         </div>
       )}
       {result?.secondary_issues && result.secondary_issues.length > 0 && (
         <div className="bg-yellow-500/5 border border-yellow-500/20 rounded-xl p-6">
-          <h3 className="text-xs uppercase tracking-wider text-yellow-500 mb-2">İkincil Sorunlar</h3>
+          <h3 className="text-xs uppercase tracking-wider text-yellow-500 mb-2">Secondary Issues</h3>
           <ul className="space-y-1">
             {result.secondary_issues.map((issue, i) => (
               <li key={i} className="flex items-start gap-2 text-sm text-yellow-300">
@@ -271,7 +268,7 @@ function SummaryTab({ detail, result }: { detail: HistoryDetail; result: Analysi
       {!detail.summary && !result?.root_cause && (
         <div className="text-center py-12 text-gray-500">
           <p className="text-4xl mb-3">📭</p>
-          <p>Bu analiz için özet bilgisi bulunamadı.</p>
+          <p>No summary information found for this analysis.</p>
         </div>
       )}
     </div>
@@ -280,7 +277,7 @@ function SummaryTab({ detail, result }: { detail: HistoryDetail; result: Analysi
 
 function TimelineTab({ result }: { result: AnalysisResult | null }) {
   if (!result?.timeline || result.timeline.length === 0) {
-    return <EmptyState icon="⏱" message="Timeline verisi bulunamadı." />;
+    return <EmptyState icon="⏱" message="No timeline data found." />;
   }
   return <CallTimeline timeline={result.timeline} />;
 }
@@ -289,16 +286,19 @@ function RootCauseTab({ detail, result }: { detail: HistoryDetail; result: Analy
   return (
     <div className="space-y-4">
       <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-        <h3 className="text-sm font-semibold text-gray-300 mb-3">Birincil Sınıflandırma</h3>
+        <h3 className="text-sm font-semibold text-gray-300 mb-3">PN Status</h3>
         <div className="flex items-center gap-3 mb-3">
-          <ClassificationBadge classification={detail.classification || "UNKNOWN_FAILURE"} />
-          {detail.pn_status && <PnStatusBadge status={detail.pn_status} compact />}
+          <PnStatusBadge
+            status={result?.pn_status || detail.pn_status || "UNKNOWN"}
+            issue={getPnIssueLabel(result || { classification: detail.classification })}
+            compact
+          />
         </div>
-        <p className="text-gray-300">{result?.root_cause || detail.summary || "Kök neden bilgisi mevcut değil."}</p>
+        <p className="text-gray-300">{result?.root_cause || detail.summary || "Root cause information not available."}</p>
       </div>
       {result?.secondary_issues && result.secondary_issues.length > 0 && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-          <h3 className="text-sm font-semibold text-gray-300 mb-3">İkincil Sorunlar</h3>
+          <h3 className="text-sm font-semibold text-gray-300 mb-3">Secondary Issues</h3>
           <ul className="space-y-2">
             {result.secondary_issues.map((issue, i) => (
               <li key={i} className="flex items-start gap-2 text-sm text-yellow-400">
@@ -311,9 +311,9 @@ function RootCauseTab({ detail, result }: { detail: HistoryDetail; result: Analy
       {/* Consistency info */}
       {result?.consistency && (
         <div className={`rounded-xl border p-6 ${result.consistency.is_consistent ? "bg-emerald-500/5 border-emerald-500/20" : "bg-red-500/5 border-red-500/20"}`}>
-          <h3 className="text-sm font-semibold text-gray-300 mb-2">Tutarlılık Kontrolü</h3>
+          <h3 className="text-sm font-semibold text-gray-300 mb-2">Consistency Check</h3>
           <p className={`text-sm ${result.consistency.is_consistent ? "text-emerald-400" : "text-red-400"}`}>
-            {result.consistency.is_consistent ? "✅ Sonuçlar tutarlı" : "⚠️ Tutarsızlık tespit edildi"}
+            {result.consistency.is_consistent ? "✅ Results are consistent" : "⚠️ Inconsistency detected"}
           </p>
           {result.consistency.warnings?.map((w, i) => (
             <p key={i} className="text-xs text-gray-500 mt-1">• {w}</p>
@@ -328,7 +328,7 @@ function TechnicalTab({ detail, result }: { detail: HistoryDetail; result: Analy
   if (!result) {
     return (
       <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-        <h3 className="text-sm font-semibold text-gray-300 mb-3">Temel Bilgiler</h3>
+        <h3 className="text-sm font-semibold text-gray-300 mb-3">Basic Information</h3>
         <div className="grid grid-cols-2 gap-3">
           <IdRow label="ID" value={String(detail.id)} />
           <IdRow label="TxnID" value={detail.txn_id || "—"} />
@@ -344,30 +344,28 @@ function TechnicalTab({ detail, result }: { detail: HistoryDetail; result: Analy
   return (
     <div className="space-y-4">
       <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-        <h3 className="text-sm font-semibold text-gray-300 mb-4">State Durumları</h3>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <h3 className="text-sm font-semibold text-gray-300 mb-4">State Summary</h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <StateCell label="PN" value={result.pn_status} />
           <StateCell label="Token" value={result.token_status} />
           <StateCell label="XMPP" value={result.xmpp_status} />
           <StateCell label="ICE" value={result.ice_status} />
-          <StateCell label="Final" value={result.final_state} />
         </div>
       </div>
       <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-        <h3 className="text-sm font-semibold text-gray-300 mb-3">Tanımlayıcılar</h3>
+        <h3 className="text-sm font-semibold text-gray-300 mb-3">Identifiers</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <IdRow label="Call ID" value={result.call_id || "—"} />
           <IdRow label="Room Name" value={result.room_name || "—"} />
           <IdRow label="Platform" value={result.platform} />
           <IdRow label="Event Count" value={String(result.event_count)} />
-          {result.call_duration_sec && <IdRow label="Duration" value={`${result.call_duration_sec.toFixed(1)}s`} />}
           {result.time_range && <IdRow label="Time Range" value={result.time_range} />}
         </div>
       </div>
       {/* Confidence breakdown */}
       {result.confidence && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6">
-          <h3 className="text-sm font-semibold text-gray-300 mb-3">Güven Skoru Detayı</h3>
+          <h3 className="text-sm font-semibold text-gray-300 mb-3">Confidence Score Detail</h3>
           <div className="space-y-2">
             <ScoreRow label="Evidence" score={result.confidence.evidence_score} max={30} />
             <ScoreRow label="State Completeness" score={result.confidence.state_completeness_score} max={25} />
@@ -377,7 +375,7 @@ function TechnicalTab({ detail, result }: { detail: HistoryDetail; result: Analy
           </div>
           {result.confidence.limiting_factors?.length > 0 && (
             <div className="mt-3 pt-3 border-t border-gray-700">
-              <p className="text-xs text-gray-500 mb-1">Kısıtlayan Faktörler:</p>
+              <p className="text-xs text-gray-500 mb-1">Limiting Factors:</p>
               {result.confidence.limiting_factors.map((f, i) => (
                 <p key={i} className="text-xs text-orange-400">• {f}</p>
               ))}
@@ -415,28 +413,28 @@ function ReportTab({ id, content, loading, onLoad }: { id: number; content: stri
     <div className="space-y-4">
       <div className="flex gap-3">
         <button onClick={() => onLoad("executive")} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors">
-          📋 Yönetici Özeti
+          📋 Executive Summary
         </button>
         <button onClick={() => onLoad("technical")} className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-sm font-medium transition-colors">
-          ⚙️ Teknik Rapor
+          ⚙️ Technical Report
         </button>
         {content && (
           <button
             onClick={() => downloadMd(content, `report_${id}.md`)}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
           >
-            ⬇️ İndir (.md)
+            ⬇️ Download (.md)
           </button>
         )}
       </div>
-      {loading && <div className="text-gray-400 animate-pulse py-6">Rapor oluşturuluyor...</div>}
+      {loading && <div className="text-gray-400 animate-pulse py-6">Generating report...</div>}
       {content && !loading && (
         <div className="bg-[var(--bg-card)] rounded-xl border border-gray-700 p-6 overflow-auto max-h-[600px]">
           <pre className="whitespace-pre-wrap text-sm text-gray-300 font-mono leading-relaxed">{content}</pre>
         </div>
       )}
       {!content && !loading && (
-        <p className="text-gray-500 text-sm py-6">Yukarıdaki butonlardan rapor türü seçerek oluşturabilirsiniz.</p>
+        <p className="text-gray-500 text-sm py-6">Choose a report type above to generate.</p>
       )}
     </div>
   );
@@ -527,7 +525,7 @@ function ActionCard({ action }: { action: { action_title: string; who_should_che
       {action.explanation && <p className="text-gray-400 text-sm mb-2">{action.explanation}</p>}
       {action.concrete_next_step && (
         <div className="text-sm text-blue-400 bg-blue-500/5 border border-blue-500/20 rounded-lg p-3">
-          <span className="font-medium">Sonraki Adım:</span> {action.concrete_next_step}
+          <span className="font-medium">Next Step:</span> {action.concrete_next_step}
         </div>
       )}
     </div>
@@ -545,20 +543,10 @@ function EmptyState({ icon, message }: { icon: string; message: string }) {
 
 // ── Helpers ───────────────────────────────────────────────
 
-function getClsColor(cls: string | null | undefined): string {
-  if (!cls) return "gray";
-  const u = cls.toUpperCase();
-  if (u.includes("SUCCESS") || u.includes("NORMAL")) return "green";
-  if (u.includes("FAILURE") || u.includes("CRASH") || u.includes("ERROR")) return "red";
-  if (u.includes("TOKEN") || u.includes("RACE") || u.includes("MISSED")) return "yellow";
-  return "blue";
-}
-
 function getPnColor(pn: string | null | undefined): string {
   if (!pn) return "gray";
   const u = pn.toUpperCase();
-  if (u === "RECEIVED") return "green";
-  if (u === "INFERRED") return "blue";
+  if (u === "RECEIVED" || u === "INFERRED") return "yellow";
   return "red";
 }
 
@@ -577,20 +565,20 @@ function downloadMd(text: string, filename: string) {
 function getDefaultActions(cls: string): { action_title: string; who_should_check: string; priority: string; explanation: string; concrete_next_step: string }[] {
   const map: Record<string, { action_title: string; who_should_check: string; priority: string; explanation: string; concrete_next_step: string }[]> = {
     PN_FAILURE: [
-      { action_title: "FCM/APNs Token Kontrolü", who_should_check: "Backend Dev", priority: "critical", explanation: "PN cihaza ulaşmamış.", concrete_next_step: "Push token geçerliliğini ve delivery loglarını kontrol edin." },
-      { action_title: "Cihaz Bağlantı Durumu", who_should_check: "Mobile Dev", priority: "high", explanation: "Cihaz ağ bağlantısı kontrol edilmeli.", concrete_next_step: "WiFi/LTE ve pil tasarrufu ayarlarını inceleyin." },
+      { action_title: "FCM/APNs Token Check", who_should_check: "Backend Dev", priority: "critical", explanation: "PN was not delivered to the device.", concrete_next_step: "Check push token validity and delivery logs." },
+      { action_title: "Device Connectivity", who_should_check: "Mobile Dev", priority: "high", explanation: "Device network connection should be verified.", concrete_next_step: "Check WiFi/LTE and battery saver settings." },
     ],
     XMPP_FAILURE: [
-      { action_title: "XMPP Sunucu Kontrolü", who_should_check: "Backend Dev", priority: "critical", explanation: "XMPP bağlantısı kurulamadı.", concrete_next_step: "XMPP sunucu uptime ve TLS sertifikasını kontrol edin." },
+      { action_title: "XMPP Server Check", who_should_check: "Backend Dev", priority: "critical", explanation: "XMPP connection could not be established.", concrete_next_step: "Check XMPP server uptime and TLS certificate." },
     ],
     ICE_FAILURE: [
-      { action_title: "TURN/STUN Kontrolü", who_should_check: "Backend Dev", priority: "critical", explanation: "ICE bağlantısı başarısız.", concrete_next_step: "TURN sunucu erişimini ve NAT tipini kontrol edin." },
+      { action_title: "TURN/STUN Check", who_should_check: "Backend Dev", priority: "critical", explanation: "ICE connection failed.", concrete_next_step: "Check TURN server accessibility and NAT type." },
     ],
     CALL_SUCCESS: [
-      { action_title: "Sorun Yok", who_should_check: "Support", priority: "low", explanation: "Çağrı başarılı.", concrete_next_step: "Kullanıcıya çağrının başarılı tamamlandığını bildirin." },
+      { action_title: "No Issue", who_should_check: "Support", priority: "low", explanation: "Call completed successfully.", concrete_next_step: "Notify the user that the call completed successfully." },
     ],
   };
   return map[cls] || [
-    { action_title: "Manuel İnceleme", who_should_check: "Mobile Dev", priority: "medium", explanation: "Otomatik analiz detayları yetersiz.", concrete_next_step: "Log dosyasını manuel inceleyin." },
+    { action_title: "Manual Review", who_should_check: "Mobile Dev", priority: "medium", explanation: "Automatic analysis details are insufficient.", concrete_next_step: "Manually review the log file." },
   ];
 }

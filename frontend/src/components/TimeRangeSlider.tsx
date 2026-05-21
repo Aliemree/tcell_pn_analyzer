@@ -11,12 +11,23 @@ interface TimeRangeSliderProps {
 function parseTimestamp(ts: string): number {
   let normalized = ts.trim();
   // Normalize iOS format: YYYY/MM/DD HH:mm:ss:SSS → YYYY-MM-DD HH:mm:ss.SSS
-  if (normalized.length >= 23 && normalized[4] === "/" && normalized[7] === "/" && normalized[19] === ":") {
-    normalized = normalized.slice(0, 10).replace(/\//g, "-") + " " + normalized.slice(11, 19) + "." + normalized.slice(20, 23);
-  } else if (normalized[4] === "/") {
-    normalized = normalized.replace(/\//g, "-");
+  // Also handles YYYY/MM/DD HH:mm:ss (without ms)
+  if (normalized[4] === "/") {
+    // Replace date slashes with dashes
+    normalized = normalized.slice(0, 10).replace(/\//g, "-") + normalized.slice(10);
+    // Replace last colon before milliseconds (position 19) with dot
+    // Pattern: "2026-01-30 16:46:20:112" → "2026-01-30 16:46:20.112"
+    if (normalized.length >= 23 && normalized[19] === ":") {
+      normalized = normalized.slice(0, 19) + "." + normalized.slice(20);
+    }
   }
-  return new Date(normalized.replace(" ", "T")).getTime();
+  const result = new Date(normalized.replace(" ", "T")).getTime();
+  if (isNaN(result)) {
+    // Fallback: try parsing without T
+    const fallback = Date.parse(normalized);
+    return isNaN(fallback) ? 0 : fallback;
+  }
+  return result;
 }
 
 function formatTimestamp(ms: number): string {
@@ -34,7 +45,7 @@ function formatShort(ms: number): string {
 export default function TimeRangeSlider({ minTimestamp, maxTimestamp, onRangeChange }: TimeRangeSliderProps) {
   const totalMin = parseTimestamp(minTimestamp);
   const totalMax = parseTimestamp(maxTimestamp);
-  const totalRange = totalMax - totalMin;
+  const totalRange = Math.max(totalMax - totalMin, 1000); // Minimum 1 second to avoid division by zero
 
   const [leftPct, setLeftPct] = useState(0);
   const [rightPct, setRightPct] = useState(100);
@@ -78,10 +89,10 @@ export default function TimeRangeSlider({ minTimestamp, maxTimestamp, onRangeCha
   const durationMs = getEndMs() - getStartMs();
   const durationMin = Math.round(durationMs / 60000);
   const durationStr = durationMin >= 60
-    ? `${Math.floor(durationMin / 60)}sa ${durationMin % 60}dk`
+    ? `${Math.floor(durationMin / 60)}h ${durationMin % 60}m`
     : durationMin >= 1
-      ? `${durationMin}dk`
-      : `${Math.round(durationMs / 1000)}sn`;
+      ? `${durationMin}m`
+      : `${Math.round(durationMs / 1000)}s`;
 
   return (
     <div className="space-y-3">

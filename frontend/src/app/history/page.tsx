@@ -143,13 +143,13 @@ export default function HistoryPage() {
   const failCount = entries.length - successCount;
 
   const handleDelete = async (id: number) => {
-    if (!confirm(`#${id} kaydını silmek istediğinize emin misiniz?`)) return;
+    if (!confirm(`Are you sure you want to delete record #${id}?`)) return;
     setDeleting(id);
     try {
       await deleteHistory(id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
     } catch {
-      alert("Silme başarısız.");
+      alert("Delete failed.");
     }
     setDeleting(null);
   };
@@ -160,17 +160,17 @@ export default function HistoryPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-100">
-            📋 Analiz Geçmişi
+            📋 Analysis History
           </h1>
           <p className="text-gray-500 mt-1">
-            Daha önce yapılan tüm analizlerin kayıtları
+            All previously persisted analyses
           </p>
         </div>
         <Link
           href="/"
           className="px-4 py-2 bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-sm text-gray-300 hover:border-blue-500/50 hover:text-blue-400 transition-colors"
         >
-          ← Ana Sayfa
+          ← Home
         </Link>
       </div>
 
@@ -181,17 +181,17 @@ export default function HistoryPage() {
             <div className="text-2xl font-bold text-gray-100">
               {entries.length}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Toplam Analiz</div>
+            <div className="text-xs text-gray-500 mt-1">Total analyses</div>
           </div>
           <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-4 text-center">
             <div className="text-2xl font-bold text-emerald-400">
               {successCount}
             </div>
-            <div className="text-xs text-emerald-500/70 mt-1">Başarılı</div>
+            <div className="text-xs text-emerald-500/70 mt-1">Successful</div>
           </div>
           <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4 text-center">
             <div className="text-2xl font-bold text-red-400">{failCount}</div>
-            <div className="text-xs text-red-500/70 mt-1">Hatalı / Diğer</div>
+            <div className="text-xs text-red-500/70 mt-1">Failed / Other</div>
           </div>
         </div>
       )}
@@ -205,17 +205,17 @@ export default function HistoryPage() {
             className="bg-[var(--bg-card)] border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-blue-500"
           >
             {CLASSIFICATIONS.map((c) => (
-              <option key={c} value={c}>{c === "ALL" ? "Tüm Sınıflar" : c}</option>
+              <option key={c} value={c}>{c === "ALL" ? "All classifications" : c}</option>
             ))}
           </select>
           <input
             type="text"
-            placeholder="Dosya, txnId veya sınıf ara..."
+            placeholder="Search by file, txnId, or class…"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="flex-1 min-w-[200px] bg-[var(--bg-card)] border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-blue-500"
           />
-          <span className="text-xs text-gray-500">{filtered.length} sonuç</span>
+          <span className="text-xs text-gray-500">{filtered.length} results</span>
         </div>
       )}
 
@@ -223,7 +223,7 @@ export default function HistoryPage() {
       {loading && (
         <div className="text-center py-20">
           <div className="inline-block w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-gray-500 mt-4">Geçmiş yükleniyor...</p>
+          <p className="text-gray-500 mt-4">Loading history…</p>
         </div>
       )}
 
@@ -231,10 +231,10 @@ export default function HistoryPage() {
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-4 text-center">
           <p className="text-red-400">
-            Geçmiş yüklenemedi: {error}
+            Failed to load history: {error}
           </p>
           <p className="text-gray-500 text-sm mt-2">
-            Backend servisinin çalıştığından emin olun (port 8000).
+            Make sure the backend is running on port 8000.
           </p>
         </div>
       )}
@@ -244,16 +244,16 @@ export default function HistoryPage() {
         <div className="text-center py-20 bg-[var(--bg-secondary)] rounded-xl border border-gray-700">
           <div className="text-5xl mb-4">📭</div>
           <h3 className="text-lg font-semibold text-gray-300">
-            Henüz analiz kaydı yok
+            No analysis records yet
           </h3>
           <p className="text-gray-500 mt-2">
-            İlk analizinizi yaparak geçmişi oluşturmaya başlayın.
+            Run your first analysis to start populating history.
           </p>
           <Link
             href="/"
             className="inline-block mt-4 px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm transition-colors"
           >
-            Analiz Yap →
+            Run analysis →
           </Link>
         </div>
       )}
@@ -264,10 +264,10 @@ export default function HistoryPage() {
           {/* Table Header */}
           <div className="grid grid-cols-12 gap-2 px-4 py-3 bg-[var(--bg-card)] border-b border-gray-700 text-xs font-semibold text-gray-500 uppercase tracking-wider">
             <div className="col-span-1">#</div>
-            <div className="col-span-2">Tarih</div>
+            <div className="col-span-2">Date</div>
             <div className="col-span-2">txnId</div>
-            <div className="col-span-2">Dosya</div>
-            <div className="col-span-2">Sınıflandırma</div>
+            <div className="col-span-2">File</div>
+            <div className="col-span-2">Classification</div>
             <div className="col-span-1">PN</div>
             <div className="col-span-1">Event</div>
             <div className="col-span-1"></div>
@@ -290,7 +290,7 @@ export default function HistoryPage() {
                 {/* Date */}
                 <div className="col-span-2 text-sm text-gray-400">
                   {entry.created_at
-                    ? new Date(entry.created_at + "Z").toLocaleString("tr-TR", {
+                    ? new Date(entry.created_at + "Z").toLocaleString("en-US", {
                         day: "2-digit",
                         month: "2-digit",
                         year: "numeric",
@@ -339,7 +339,7 @@ export default function HistoryPage() {
                     onClick={() => handleDelete(entry.id)}
                     disabled={deleting === entry.id}
                     className="opacity-0 group-hover:opacity-100 transition-opacity px-2 py-1 text-xs text-red-400 hover:bg-red-500/10 rounded"
-                    title="Sil"
+                    title="Delete"
                   >
                     {deleting === entry.id ? "..." : "🗑"}
                   </button>
@@ -358,7 +358,7 @@ export default function HistoryPage() {
             disabled={page === 1}
             className="px-3 py-1.5 text-sm bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-gray-300 disabled:opacity-30 hover:border-blue-500/50 transition-colors"
           >
-            ← Önceki
+            ← Previous
           </button>
           <span className="text-sm text-gray-400">
             {page} / {totalPages}
@@ -368,7 +368,7 @@ export default function HistoryPage() {
             disabled={page === totalPages}
             className="px-3 py-1.5 text-sm bg-[var(--bg-secondary)] border border-gray-700 rounded-lg text-gray-300 disabled:opacity-30 hover:border-blue-500/50 transition-colors"
           >
-            Sonraki →
+            Next →
           </button>
         </div>
       )}
@@ -376,8 +376,7 @@ export default function HistoryPage() {
       {/* Summary Note */}
       {!loading && !error && entries.length > 0 && (
         <div className="mt-4 text-center text-xs text-gray-600">
-          {filtered.length} / {entries.length} analiz kaydı gösteriliyor • SQLite (WAL modu) ile
-          kalıcı depolama
+          Showing {filtered.length} / {entries.length} analysis records • persisted in PostgreSQL
         </div>
       )}
     </main>

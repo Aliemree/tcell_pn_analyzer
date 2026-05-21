@@ -3,7 +3,7 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 
 export const metadata: Metadata = {
-  title: "NP_AI – VoIP Log Analyzer",
+  title: "EchoLens – VoIP Log Analyzer",
   description: "Production-grade VoIP log analysis for Push Notification, XMPP, and WebRTC call flows",
 };
 

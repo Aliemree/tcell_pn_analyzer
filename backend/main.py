@@ -26,7 +26,7 @@ from models.schemas import (
     CriticalCase, CriticalScanResponse, SessionSummary, FullScanResponse,
     DashboardResponse,
 )
-from parser.log_parser import detect_platform, extract_from_zip, parse_log_content
+from parser.log_parser import detect_platform, parse_log_content
 from utils.zip_handler import extract_zip_safe, get_supported_files
 from utils.file_utils import detect_file_type, is_null_or_corrupt, decode_content, estimate_line_count
 from utils.platform_detector import detect_platform_detailed
@@ -34,12 +34,15 @@ from utils.preview_scanner import scan_content
 from event_engine.engine import extract_events
 from event_engine.time_filter import filter_events_by_time
 from sessionizer.sessionizer import sessionize
-from timeline.builder import build_timeline, get_call_duration
+from timeline.builder import build_timeline
 from rule_engine.rules import classify
 from ai_explainer.explainer import generate_explanation
 from ai_explainer.report_generator import generate_structured_report
 from txn_analyzer.analyzer import analyze_by_txn
-from storage.db import save_result, get_history, get_result_by_id
+from storage.db import (
+    save_result, get_history, get_result_by_id,
+    delete_result, get_dashboard_stats, get_history_filtered as _db_history_filtered,
+)
 from utils.enriched_event_builder import enrich_events
 from canonical.state_builder import build_canonical_state
 from canonical.state_classifier import classify_from_state
@@ -53,6 +56,49 @@ from report.generator import (
     generate_evidence_csv, generate_evidence_json,
 )
 
+# PN event types used to anchor timeline T0
+_PN_ANCHOR_EVENTS = {
+    EventType.PN_RECEIVED,
+    EventType.VOIP_PN,
+    EventType.VOIP_PN_IOS,
+    EventType.MISSED_CALL_PN,
+    EventType.CALLKIT_INCOMING,
+}
+
+
+def _parse_ts_main(ts: str):
+    """Parse log timestamp to datetime (best-effort)."""
+    from datetime import datetime
+    ts = ts.strip()
+    if len(ts) >= 23 and ts[4] == '/' and ts[7] == '/' and ts[19] == ':':
+        ts = ts[:10].replace('/', '-') + ' ' + ts[11:19] + '.' + ts[20:23]
+    elif '/' in ts[:10]:
+        ts = ts[:10].replace('/', '-') + ts[10:]
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(ts, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _reanchor_timeline_to_pn(timeline, session_events):
+    """Recompute all delta_ms relative to the earliest PN event in session."""
+    pn_ts = None
+    for ev in sorted(session_events, key=lambda e: e.timestamp):
+        if ev.event_type in _PN_ANCHOR_EVENTS:
+            pn_ts = _parse_ts_main(ev.timestamp)
+            if pn_ts:
+                break
+    if pn_ts is None:
+        return timeline, None
+    for entry in timeline:
+        entry_ts = _parse_ts_main(entry.timestamp)
+        if entry_ts:
+            entry.delta_ms = int((entry_ts - pn_ts).total_seconds() * 1000)
+    return timeline, pn_ts
+
+
 # Event types that indicate an actual call (vs background XMPP keepalive)
 _CALL_INDICATOR_EVENTS = {
     EventType.VOIP_PN, EventType.MISSED_CALL_PN,
@@ -62,7 +108,7 @@ _CALL_INDICATOR_EVENTS = {
     EventType.MEDIA_ESTABLISHED, EventType.P2P_ESTABLISHED, EventType.MEDIA_FLOWING,
     EventType.CALL_TERMINATED, EventType.CALL_MISSED, EventType.CALL_ERROR,
     EventType.CALL_UNREACHABLE, EventType.OFFER_SENT, EventType.OFFER_RECEIVED,
-    EventType.ANSWER_RECEIVED, EventType.SETUP_TIME,
+    EventType.ANSWER_RECEIVED,
 }
 
 
@@ -463,16 +509,20 @@ def _analyze_log(
     a_client_fallback = _extract_a_client_from_content(content, b_client_msisdn)
 
     # 5. Analyze each session
+    _MAX_TL = 20  # cap timeline length for time-range mode
     results: list[AnalysisResult] = []
     for session in sessions:
-        # Build timeline
+        # Build timeline, then reanchor delta_ms to PN moment (T0)
         timeline = build_timeline(session)
+        timeline, session_pn_ts = _reanchor_timeline_to_pn(timeline, session.events)
+        # Drop events that occurred more than 2 s before PN to reduce noise
+        if session_pn_ts:
+            timeline = [e for e in timeline if e.delta_ms is None or e.delta_ms >= -2000]
+        if len(timeline) > _MAX_TL:
+            timeline = timeline[:_MAX_TL]
 
         # Classify (rule-engine)
         classification, root_cause = classify(session)
-
-        # Get duration
-        duration = get_call_duration(session)
 
         # ── Canonical state analysis ──
         enriched = enrich_events(session.events)
@@ -554,9 +604,9 @@ def _analyze_log(
             timeline=timeline,
             explanation="",
             platform=platform,
-            call_duration_sec=duration,
             event_count=len(session.events),
             pn_status=canonical_state.pn_state.value,
+            pn_timestamp=session_pn_ts.isoformat() if session_pn_ts else None,
             token_status=canonical_state.token_state.value,
             xmpp_status=canonical_state.xmpp_state.value,
             ice_status=canonical_state.ice_state.value,
@@ -691,7 +741,6 @@ async def preview_upload(file: UploadFile = File(...)):
                         response.crash_related_lines_count += scan.crash_lines
                         response.network_related_lines_count += scan.network_lines
                         response.call_related_lines_count += scan.call_lines
-                        response.possible_call_sessions_count += scan.estimated_sessions
                         if scan.pii_detected:
                             response.pii_detected = True
                         # Timestamp range
@@ -731,8 +780,8 @@ async def preview_upload(file: UploadFile = File(...)):
                 response.corrupted_files_count = 1
                 response.supported_files_count = 0
                 response.error = (
-                    "Yüklediğiniz dosya okunamadı. Dosya bozuk veya boş veri içeriyor. "
-                    "Lütfen BiP uygulama loglarını dışa aktararak tekrar deneyin."
+                    "The uploaded file could not be read. It may be corrupted or empty. "
+                    "Please export the BiP application logs and try again."
                 )
                 return response
 
@@ -756,7 +805,6 @@ async def preview_upload(file: UploadFile = File(...)):
             response.crash_related_lines_count = scan.crash_lines
             response.network_related_lines_count = scan.network_lines
             response.call_related_lines_count = scan.call_lines
-            response.possible_call_sessions_count = scan.estimated_sessions
             response.pii_detected = scan.pii_detected
             response.min_timestamp = scan.min_timestamp
             response.max_timestamp = scan.max_timestamp
@@ -765,7 +813,7 @@ async def preview_upload(file: UploadFile = File(...)):
 
     except Exception as e:
         response.success = False
-        response.error = f"Preview başarısız: {str(e)}"
+        response.error = f"Preview failed: {str(e)}"
 
     return response
 
@@ -805,7 +853,8 @@ async def analyze_log(
 
         if filename.endswith(".zip"):
             # Extract and analyze each log file from ZIP
-            extracted = extract_from_zip(raw_data)
+            extraction = extract_zip_safe(raw_data)
+            extracted = get_supported_files(extraction)
             if not extracted:
                 return UploadResponse(
                     success=False,
@@ -922,7 +971,8 @@ async def analyze_txn(
 
     try:
         if filename.endswith(".zip"):
-            extracted = extract_from_zip(raw_data)
+            extraction = extract_zip_safe(raw_data)
+            extracted = get_supported_files(extraction)
             if not extracted:
                 return TxnAnalysisResponse(found=False, txn_id=txn_id, error="No log files in ZIP.")
 
@@ -1000,7 +1050,7 @@ async def analyze_case(
         if not supported:
             return AnalyzeCaseResponse(
                 success=False, mode="none",
-                error="ZIP dosyasında desteklenen log dosyası bulunamadı.",
+                error="No supported log files were found in the ZIP archive.",
             )
         # Combine all supported file contents
         content = "\n".join(text for _, text in supported)
@@ -1008,7 +1058,7 @@ async def analyze_case(
         if is_null_or_corrupt(raw_data):
             return AnalyzeCaseResponse(
                 success=False, mode="none",
-                error="Dosya okunamadı. Dosya bozuk veya boş veri içeriyor.",
+                error="The file could not be read. It may be corrupted or empty.",
             )
         content = decode_content(raw_data)
 
@@ -1031,7 +1081,7 @@ async def analyze_case(
                     filters_applied=filters_applied,
                 )
 
-            # Persist to SQLite
+            # Persist analysis result
             ar = result.get("analysis_result")
 
             # ── Enrich analysis_result with caller/callee info ──
@@ -1124,6 +1174,7 @@ async def analyze_case(
                 analysis_result=ar,
                 filters_applied=filters_applied,
                 history_id=history_id,
+                pn_phase_timings=result.get("pn_phase_timings"),
             )
 
         # ── MODE: TIME RANGE ONLY ──
@@ -1223,7 +1274,7 @@ async def export_results(req: ExportRequest):
     csv_fields = [
         "session", "platform", "classification", "root_cause",
         "pn_status", "token_status", "xmpp_status", "ice_status",
-        "final_state", "call_duration_sec", "event_count", "secondary_issues",
+        "final_state", "event_count", "secondary_issues",
     ]
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=csv_fields, extrasaction="ignore")
@@ -1239,7 +1290,6 @@ async def export_results(req: ExportRequest):
             "xmpp_status": r.get("xmpp_status", ""),
             "ice_status": r.get("ice_status", ""),
             "final_state": r.get("final_state", ""),
-            "call_duration_sec": r.get("call_duration_sec", ""),
             "event_count": r.get("event_count", ""),
             "secondary_issues": "; ".join(r.get("secondary_issues", [])),
         }
@@ -1272,11 +1322,11 @@ async def scan_critical(file: UploadFile = File(...)):
         extraction = extract_zip_safe(raw_data)
         supported = get_supported_files(extraction)
         if not supported:
-            return CriticalScanResponse(success=False, error="ZIP'te desteklenen dosya bulunamadı.")
+            return CriticalScanResponse(success=False, error="No supported log files were found in the ZIP archive.")
         content = "\n".join(text for _, text in supported)
     else:
         if is_null_or_corrupt(raw_data):
-            return CriticalScanResponse(success=False, error="Dosya bozuk veya boş.")
+            return CriticalScanResponse(success=False, error="File is corrupted or empty.")
         content = decode_content(raw_data)
 
     try:
@@ -1340,11 +1390,11 @@ async def scan_all(file: UploadFile = File(...)):
         extraction = extract_zip_safe(raw_data)
         supported = get_supported_files(extraction)
         if not supported:
-            return FullScanResponse(success=False, error="ZIP'te desteklenen dosya bulunamadı.")
+            return FullScanResponse(success=False, error="No supported log files were found in the ZIP archive.")
         content = "\n".join(text for _, text in supported)
     else:
         if is_null_or_corrupt(raw_data):
-            return FullScanResponse(success=False, error="Dosya bozuk veya boş.")
+            return FullScanResponse(success=False, error="File is corrupted or empty.")
         content = decode_content(raw_data)
 
     try:
@@ -1390,63 +1440,24 @@ async def scan_all(file: UploadFile = File(...)):
 @app.get("/api/dashboard", response_model=DashboardResponse)
 async def dashboard():
     """Get dashboard statistics from analysis history."""
-    from datetime import datetime, timedelta
-    import sqlite3
-
-    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
-    if not os.path.exists(db_path):
+    try:
+        stats = get_dashboard_stats()
+    except Exception:
         return DashboardResponse()
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-
-    try:
-        total = conn.execute("SELECT COUNT(*) as c FROM analysis_history").fetchone()["c"]
-        week_ago = (datetime.now() - timedelta(days=7)).isoformat()
-        last7 = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE created_at >= ?", (week_ago,)
-        ).fetchone()["c"]
-
-        pn_count = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%PN%'"
-        ).fetchone()["c"]
-        xmpp_count = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%XMPP%'"
-        ).fetchone()["c"]
-        ice_media = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%ICE%' OR classification LIKE '%MEDIA%'"
-        ).fetchone()["c"]
-        crash_count = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE classification LIKE '%CRASH%'"
-        ).fetchone()["c"]
-        critical = conn.execute(
-            "SELECT COUNT(*) as c FROM analysis_history WHERE classification NOT IN ('CALL_SUCCESS', 'NORMAL_USER_TERMINATION') AND classification IS NOT NULL"
-        ).fetchone()["c"]
-
-        top_causes_rows = conn.execute(
-            "SELECT classification, COUNT(*) as cnt FROM analysis_history WHERE classification IS NOT NULL GROUP BY classification ORDER BY cnt DESC LIMIT 5"
-        ).fetchall()
-        top_root_causes = [{"classification": r["classification"], "count": r["cnt"]} for r in top_causes_rows]
-
-        recent_rows = conn.execute(
-            "SELECT id, created_at, txn_id, filename, mode, classification, pn_status, call_id, event_count, summary FROM analysis_history ORDER BY id DESC LIMIT 10"
-        ).fetchall()
-        recent = [HistoryEntry(**dict(r)) for r in recent_rows]
-
-        return DashboardResponse(
-            total_analyses=total,
-            last_7_days_analyses=last7,
-            critical_cases_count=critical,
-            pn_problem_count=pn_count,
-            xmpp_problem_count=xmpp_count,
-            ice_media_problem_count=ice_media,
-            crash_count=crash_count,
-            average_confidence=0.0,
-            recent_analyses=recent,
-            top_root_causes=top_root_causes,
-        )
-    finally:
-        conn.close()
+    recent = [HistoryEntry(**r) for r in stats["recent_rows"]]
+    return DashboardResponse(
+        total_analyses=stats["total"],
+        last_7_days_analyses=stats["last7"],
+        critical_cases_count=stats["critical"],
+        pn_problem_count=stats["pn_count"],
+        xmpp_problem_count=stats["xmpp_count"],
+        ice_media_problem_count=stats["ice_media"],
+        crash_count=stats["crash_count"],
+        average_confidence=0.0,
+        recent_analyses=recent,
+        top_root_causes=stats["top_root_causes"],
+    )
 
 
 # ── History Filters ──────────────────────────────────────────
@@ -1465,70 +1476,29 @@ async def history_filtered(
     offset: int = 0,
 ):
     """Get history with filters and pagination."""
-    import sqlite3
-    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-
-    try:
-        conditions: list[str] = []
-        params: list = []
-
-        if classification:
-            conditions.append("classification = ?")
-            params.append(classification)
-        if txn_id:
-            conditions.append("txn_id LIKE ?")
-            params.append(f"%{txn_id}%")
-        if call_id:
-            conditions.append("call_id LIKE ?")
-            params.append(f"%{call_id}%")
-        if start_date:
-            conditions.append("created_at >= ?")
-            params.append(start_date)
-        if end_date:
-            conditions.append("created_at <= ?")
-            params.append(end_date)
-
-        where_clause = " AND ".join(conditions) if conditions else "1=1"
-        allowed_sorts = {"id", "created_at", "classification"}
-        sort_col = sort_by if sort_by in allowed_sorts else "id"
-        order = "ASC" if sort_order.lower() == "asc" else "DESC"
-
-        count_q = f"SELECT COUNT(*) as c FROM analysis_history WHERE {where_clause}"
-        total_count = conn.execute(count_q, params).fetchone()["c"]
-
-        query = f"""
-            SELECT id, created_at, txn_id, filename, mode, classification,
-                   pn_status, call_id, event_count, summary
-            FROM analysis_history
-            WHERE {where_clause}
-            ORDER BY {sort_col} {order}
-            LIMIT ? OFFSET ?
-        """
-        rows = conn.execute(query, params + [limit, offset]).fetchall()
-        history_list = [dict(r) for r in rows]
-
-        return {"history": history_list, "total_count": total_count, "limit": limit, "offset": offset}
-    finally:
-        conn.close()
+    allowed_sorts = {"id", "created_at", "classification"}
+    sort_col = sort_by if sort_by in allowed_sorts else "id"
+    order = "ASC" if sort_order.lower() == "asc" else "DESC"
+    return _db_history_filtered(
+        classification=classification,
+        txn_id=txn_id,
+        call_id=call_id,
+        start_date=start_date,
+        end_date=end_date,
+        sort_col=sort_col,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # ── History Delete ───────────────────────────────────────────
 @app.delete("/api/history/{history_id}")
 async def delete_history(history_id: int):
     """Delete a history entry."""
-    import sqlite3
-    db_path = os.path.join(os.path.dirname(__file__), "analysis_results.db")
-    conn = sqlite3.connect(db_path)
-    try:
-        cur = conn.execute("DELETE FROM analysis_history WHERE id = ?", (history_id,))
-        conn.commit()
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Not found")
-        return {"deleted": True}
-    finally:
-        conn.close()
+    if not delete_result(history_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}
 
 
 # ── Report Endpoints ─────────────────────────────────────────

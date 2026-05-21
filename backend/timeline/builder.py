@@ -52,7 +52,6 @@ _EVENT_DESCRIPTIONS: dict[EventType, str] = {
     EventType.CALL_MISSED: "📞 Call missed (not answered)",
     EventType.CALL_ERROR: "⚠ Call error occurred",
     EventType.CALL_UNREACHABLE: "⚠ Callee unreachable",
-    EventType.SETUP_TIME: "Setup timing measurement",
     EventType.NETWORK_INFO: "📶 Network state",
     EventType.GSM_ACTIVE: "⚠ GSM/cellular call detected (conflict)",
     EventType.TRANSPORT_EMPTY: "⚠ Transport empty – possible ICE/network issue",
@@ -100,18 +99,24 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
     # Sort by timestamp
     sorted_events = sorted(session.events, key=lambda e: e.timestamp)
 
-    # Deduplicate consecutive same-type events (keep first and last)
+    # Deduplicate noisy events; skip non-diagnostic ones
+    _SKIP_TYPES = {EventType.XMPP_PING, EventType.WAKE_LOCK}
+    _DEDUP_FIRST = {EventType.NETWORK_INFO, EventType.XMPP_CONNECTING}
+
     deduped: list[LogEvent] = []
     media_count = 0
+    seen_first: set[EventType] = set()
+
     for ev in sorted_events:
+        if ev.event_type in _SKIP_TYPES:
+            continue
         if ev.event_type == EventType.MEDIA_FLOWING:
             media_count += 1
-            # Keep first and every 5th media event to show continuity
             if media_count == 1 or media_count % 5 == 0:
                 deduped.append(ev)
-        elif ev.event_type == EventType.XMPP_PING:
-            # Keep only first XMPP ping
-            if not any(e.event_type == EventType.XMPP_PING for e in deduped):
+        elif ev.event_type in _DEDUP_FIRST:
+            if ev.event_type not in seen_first:
+                seen_first.add(ev.event_type)
                 deduped.append(ev)
         else:
             deduped.append(ev)
@@ -133,13 +138,10 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
         if ev.event_type == EventType.CALL_TERMINATED:
             reason = ev.metadata.get("reason") or ev.metadata.get("end_reason")
             call_status = ev.metadata.get("call_status")
-            duration = ev.metadata.get("duration_sec")
             if reason:
                 desc += f" (reason: {reason})"
             elif call_status:
                 desc += f" (status: {call_status})"
-            if duration:
-                desc += f" [duration: {duration}s]"
         elif ev.event_type == EventType.CALL_MISSED:
             reason = ev.metadata.get("reason")
             desc += f" (reason: {reason})" if reason else ""
@@ -161,12 +163,6 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
             room = ev.metadata.get("room_name")
             if room:
                 desc += f" ({room})"
-        elif ev.event_type == EventType.SETUP_TIME:
-            timing = ev.metadata.get("timing_type", "")
-            value = ev.metadata.get("duration_value", "")
-            unit = ev.metadata.get("duration_unit", "ms")
-            if timing and value:
-                desc = f"⏱ {timing}: {value} {unit}"
         elif ev.event_type == EventType.XMPP_CONNECTING:
             caller = ev.metadata.get("caller", "")
             if caller:
@@ -196,39 +192,3 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
         ))
 
     return entries
-
-
-def get_call_duration(session: CallSession) -> Optional[float]:
-    """Extract call duration from session events (seconds)."""
-    # Check for explicit duration_sec in event metadata
-    for ev in reversed(session.events):
-        dur = ev.metadata.get("duration_sec")
-        if dur:
-            return float(dur)
-
-    # Calculate from MEDIA_ESTABLISHED / ICE_CONNECTED to CALL_TERMINATED
-    media_start = None
-    call_end = None
-    for ev in session.events:
-        if ev.event_type in (EventType.MEDIA_ESTABLISHED, EventType.P2P_ESTABLISHED,
-                              EventType.ICE_CONNECTED, EventType.MEDIA_FLOWING,
-                              EventType.CALL_ACTIVE):
-            if media_start is None:
-                media_start = _parse_ts(ev.timestamp)
-        if ev.event_type in (EventType.CALL_TERMINATED, EventType.CALL_ERROR):
-            call_end = _parse_ts(ev.timestamp)
-
-    if media_start and call_end:
-        return (call_end - media_start).total_seconds()
-
-    # Fallback: CONFERENCE_JOINED to CALL_TERMINATED
-    conf_start = None
-    for ev in session.events:
-        if ev.event_type in (EventType.CONFERENCE_JOINED, EventType.CONFERENCE_WILL_JOIN):
-            if conf_start is None:
-                conf_start = _parse_ts(ev.timestamp)
-    if conf_start and call_end:
-        return (call_end - conf_start).total_seconds()
-
-    # No reliable duration — log may be incomplete (no CALL_TERMINATED)
-    return None

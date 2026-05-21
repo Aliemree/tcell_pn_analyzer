@@ -58,8 +58,6 @@ class EventType(str, Enum):
     CALL_ERROR = "CALL_ERROR"
     CALL_UNREACHABLE = "CALL_UNREACHABLE"
     CALL_ANSWERED = "CALL_ANSWERED"
-    # Timing
-    SETUP_TIME = "SETUP_TIME"
     ICE_TIMEOUT = "ICE_TIMEOUT"
     # Network / GSM
     GSM_ACTIVE = "GSM_ACTIVE"
@@ -71,6 +69,12 @@ class EventType(str, Enum):
     # iOS-specific PN
     VOIP_PN_IOS = "VOIP_PN_IOS"
     CALLKIT_INCOMING = "CALLKIT_INCOMING"
+    # iOS NSE (Notification Service Extension)
+    NSE_PN_RECEIVED = "NSE_PN_RECEIVED"
+    NSE_XMPP_CONNECTED = "NSE_XMPP_CONNECTED"
+    NSE_XMPP_DISCONNECTED = "NSE_XMPP_DISCONNECTED"
+    NSE_COMPLETED = "NSE_COMPLETED"
+    NSE_PN_DISPLAYED = "NSE_PN_DISPLAYED"
     # Call Analytics (ground truth from SDK)
     CALL_ANALYTICS = "CALL_ANALYTICS"
 
@@ -282,10 +286,10 @@ class AnalysisResult(BaseModel):
     timeline: list[TimelineEntry]
     explanation: str
     platform: str = "unknown"
-    call_duration_sec: Optional[float] = None
     event_count: int = 0
     time_range: Optional[str] = None
     pn_status: Optional[str] = None
+    pn_timestamp: Optional[str] = None         # T0 — PN arrival time (ISO)
     token_status: Optional[str] = None
     xmpp_status: Optional[str] = None
     ice_status: Optional[str] = None
@@ -293,8 +297,8 @@ class AnalysisResult(BaseModel):
     structured_report: Optional[str] = None
     secondary_issues: list[str] = []
     # B Client (log owner) and A Client (remote party)
-    caller_msisdn: Optional[str] = None      # B client - dosyanın sahibi
-    callee_msisdn: Optional[str] = None      # A client - karşı taraf
+    caller_msisdn: Optional[str] = None      # B client - log owner
+    callee_msisdn: Optional[str] = None      # A client - remote party
     call_direction: Optional[str] = None     # "outgoing" | "incoming"
     call_resume_count: int = 0               # Number of resume events during call
     # Phase 5-7: Consistency, Confidence, Actions
@@ -332,6 +336,7 @@ class TxnAnalysisResponse(BaseModel):
     total_events: int = 0
     secondary_issues: list[str] = []
     analysis_result: Optional[AnalysisResult] = None
+    pn_phase_timings: Optional[dict] = None
 
 
 class UploadResponse(BaseModel):
@@ -372,6 +377,8 @@ class AnalyzeCaseResponse(BaseModel):
     canonical_state: Optional[CanonicalAnalysisState] = None
     enriched_events: Optional[list[EnrichedEvent]] = None
     evidence_lines: Optional[list[EvidenceLine]] = None
+    # PN-moment analysis: phase timings relative to PN receipt (only when pn_status=RECEIVED)
+    pn_phase_timings: Optional[dict] = None
 
 
 class HistoryEntry(BaseModel):
@@ -445,9 +452,6 @@ class UploadPreviewResponse(BaseModel):
     crash_related_lines_count: int = 0
     network_related_lines_count: int = 0
     call_related_lines_count: int = 0
-
-    # Estimates
-    possible_call_sessions_count: int = 0
 
     # Warnings
     parse_warnings: list[str] = []

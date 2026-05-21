@@ -92,20 +92,6 @@ def _ice_status(timeline: list[TimelineEntry]) -> str:
     return "N/A"
 
 
-def _final_state(result: AnalysisResult) -> str:
-    cls = result.classification
-    cls_val = cls.value if hasattr(cls, 'value') else cls
-    if cls_val in ("CALL_SUCCESS", "NORMAL_USER_TERMINATION"):
-        return "Completed"
-    if cls_val == "CALL_MISSED":
-        return "Missed"
-    if cls_val == "CALL_UNREACHABLE":
-        return "Unreachable"
-    if "FAILURE" in cls_val or cls_val == "RACE_CONDITION" or cls_val == "GSM_CONFLICT":
-        return "Failed"
-    return "Unknown"
-
-
 def generate_structured_report(result: AnalysisResult) -> str:
     """Generate the strict text-format analysis report."""
     lines: list[str] = []
@@ -130,7 +116,6 @@ def generate_structured_report(result: AnalysisResult) -> str:
     token = _token_status(result.timeline)
     xmpp = _xmpp_status(result.timeline)
     ice = _ice_status(result.timeline)
-    final = _final_state(result)
 
     # Only set status fields if they are not already populated by canonical state
     if not result.pn_status or result.pn_status == "UNKNOWN":
@@ -141,17 +126,12 @@ def generate_structured_report(result: AnalysisResult) -> str:
         result.xmpp_status = xmpp
     if not result.ice_status or result.ice_status == "UNKNOWN":
         result.ice_status = ice
-    if not result.final_state or result.final_state == "UNKNOWN":
-        result.final_state = final
 
     lines.append(f"- **PN Status:** {result.pn_status}")
     lines.append(f"- **Token Status:** {result.token_status}")
     lines.append(f"- **XMPP Status:** {result.xmpp_status}")
     lines.append(f"- **ICE Status:** {result.ice_status}")
-    lines.append(f"- **Final State:** {result.final_state}")
     lines.append(f"- **Classification:** {result.classification.value if hasattr(result.classification, 'value') else result.classification}")
-    if result.call_duration_sec:
-        lines.append(f"- **Duration:** {result.call_duration_sec:.1f}s")
     lines.append("")
 
     # ── Timeline ──
@@ -191,7 +171,7 @@ def generate_structured_report(result: AnalysisResult) -> str:
     lines.append("")
 
     # Generate concise 1-2 sentence summary
-    summary = _make_short_summary(result, pn, token, xmpp, ice, final)
+    summary = _make_short_summary(result, pn, token, xmpp, ice)
     lines.append(summary)
     lines.append("")
 
@@ -200,18 +180,16 @@ def generate_structured_report(result: AnalysisResult) -> str:
 
 def _make_short_summary(
     result: AnalysisResult,
-    pn: str, token: str, xmpp: str, ice: str, final: str
+    pn: str, token: str, xmpp: str, ice: str
 ) -> str:
     """Generate 1-2 sentence summary."""
     cls = result.classification
 
     if cls == "CALL_SUCCESS":
-        dur = f" ({result.call_duration_sec:.0f}s)" if result.call_duration_sec else ""
-        return f"Call completed successfully{dur}. All VoIP stages passed without issues."
+        return "Call completed successfully. All VoIP stages passed without issues."
 
     if cls == "NORMAL_USER_TERMINATION":
-        dur = f" lasting {result.call_duration_sec:.0f}s" if result.call_duration_sec else ""
-        return f"Call was established{dur} and ended normally when the other party disconnected. No failure detected."
+        return "Call was established and ended normally when the other party disconnected. No failure detected."
 
     if cls == "PN_FAILURE":
         return "Push notification never reached the device. The incoming call could not be delivered to the application."

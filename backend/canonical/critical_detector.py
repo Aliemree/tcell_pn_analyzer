@@ -22,15 +22,15 @@ from models.schemas import (
 
 # Criteria: (code, description, severity)
 _CRITICAL_CRITERIA: list[tuple[str, str, str]] = [
-    ("PN_NOT_FOUND", "PN cihaza ulaşmadı", "critical"),
-    ("TOKEN_MISSING", "Push token eksik", "high"),
-    ("TOKEN_DELAYED", "Token gecikmeli geldi (>5s)", "medium"),
-    ("XMPP_TIMEOUT", "XMPP bağlantı zaman aşımı", "high"),
-    ("ICE_FAILED", "ICE bağlantısı başarısız", "critical"),
-    ("MEDIA_NOT_ESTABLISHED", "ICE OK ama media kurulamadı", "critical"),
-    ("CRASH_DETECTED", "Uygulama çökmesi", "critical"),
-    ("CALL_UNREACHABLE", "Çağrı ulaşılamaz", "high"),
-    ("NETWORK_FAILURE", "Ağ bağlantı hatası", "high"),
+    ("PN_NOT_FOUND", "PN did not reach the device", "critical"),
+    ("TOKEN_MISSING", "Push token is missing", "high"),
+    ("TOKEN_DELAYED", "Token arrived late (>5s)", "medium"),
+    ("XMPP_TIMEOUT", "XMPP connection timed out", "high"),
+    ("ICE_FAILED", "ICE connection failed", "critical"),
+    ("MEDIA_NOT_ESTABLISHED", "ICE OK but media was not established", "critical"),
+    ("CRASH_DETECTED", "Application crash", "critical"),
+    ("CALL_UNREACHABLE", "Call unreachable", "high"),
+    ("NETWORK_FAILURE", "Network connection error", "high"),
 ]
 
 
@@ -54,11 +54,11 @@ def detect_critical_issues(
     # Check each criterion
     if state.pn_state == PnState.NOT_FOUND:
         issue_codes.append("PN_NOT_FOUND")
-        summary_parts.append("PN ulaşmadı")
+        summary_parts.append("PN not received")
 
     if state.token_state == TokenState.MISSING:
         issue_codes.append("TOKEN_MISSING")
-        summary_parts.append("Token eksik")
+        summary_parts.append("Token missing")
 
     if state.xmpp_state == XmppState.TIMEOUT:
         issue_codes.append("XMPP_TIMEOUT")
@@ -66,7 +66,7 @@ def detect_critical_issues(
 
     if state.ice_state == IceState.FAILED:
         issue_codes.append("ICE_FAILED")
-        summary_parts.append("ICE başarısız")
+        summary_parts.append("ICE failed")
 
     if state.ice_state == IceState.CONNECTED and state.media_state == MediaState.NOT_ESTABLISHED:
         issue_codes.append("MEDIA_NOT_ESTABLISHED")
@@ -74,15 +74,15 @@ def detect_critical_issues(
 
     if state.crash_state == CrashState.CRASH_DETECTED:
         issue_codes.append("CRASH_DETECTED")
-        summary_parts.append("Crash tespit edildi")
+        summary_parts.append("Crash detected")
 
     if state.network_state == NetworkState.SOCKET_FAILURE:
         issue_codes.append("NETWORK_FAILURE")
-        summary_parts.append("Socket hatası")
+        summary_parts.append("Socket error")
 
     if classification in ("CALL_UNREACHABLE", "CALL_UNREACHABLE_CLASSIFICATION"):
         issue_codes.append("CALL_UNREACHABLE")
-        summary_parts.append("Çağrı ulaşılamaz")
+        summary_parts.append("Call unreachable")
 
     # Determine severity from highest
     if not issue_codes:

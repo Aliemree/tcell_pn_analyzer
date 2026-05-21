@@ -47,10 +47,10 @@ def calculate_confidence(
     critical_count = sum(1 for e in evidence_lines if e.importance == "critical")
     if ev_count == 0:
         evidence_score = 0.0
-        limiting.append("Kanıt satırı bulunamadı")
+        limiting.append("No evidence lines found")
     elif ev_count <= 2:
         evidence_score = 10.0
-        limiting.append("Çok az kanıt satırı (≤2)")
+        limiting.append("Very few evidence lines (<=2)")
     elif ev_count <= 5:
         evidence_score = 20.0
     else:
@@ -75,17 +75,17 @@ def calculate_confidence(
     known_count = sum(states)
     state_score = (known_count / 10.0) * 25.0
     if known_count <= 3:
-        limiting.append(f"Sadece {known_count}/10 state alanı biliniyor")
+        limiting.append(f"Only {known_count}/10 state fields are known")
 
     # ── Consistency Score (0-20) ──
     if consistency_result.is_consistent:
         consistency_score = 20.0
     elif consistency_result.auto_corrected_fields:
         consistency_score = 10.0
-        limiting.append("Tutarlılık kontrolünde düzeltme yapıldı")
+        limiting.append("Consistency check applied a correction")
     else:
         consistency_score = 0.0
-        limiting.append("Çözülmemiş tutarlılık çelişkisi mevcut")
+        limiting.append("Unresolved consistency conflict exists")
 
     # ── Pattern Match Score (0-15) ──
     # Based on total events matched — more events = higher confidence
@@ -97,7 +97,7 @@ def calculate_confidence(
         pattern_score = 5.0
     else:
         pattern_score = 0.0
-        limiting.append("Çok az event tespit edildi")
+        limiting.append("Very few events detected")
 
     # ── Context Coverage (0-10) ──
     # If we have both start and end of call lifecycle
@@ -127,22 +127,22 @@ def calculate_confidence(
     # ── Explanation ──
     if total >= 80:
         explanation = (
-            f"Bu sonuç yüksek güvenle destekleniyor. "
-            f"{ev_count} kanıt satırı, {known_count}/10 bilinen state ve tutarlı analiz mevcut."
+            f"This result is supported with high confidence. "
+            f"There are {ev_count} evidence lines, {known_count}/10 known states, and a consistent analysis."
         )
     elif total >= 50:
         explanation = (
-            f"Bu sonuç orta güvenle destekleniyor. "
-            f"{ev_count} kanıt satırı mevcut ancak bazı eksiklikler nedeniyle kesinlik sınırlı."
+            f"This result is supported with medium confidence. "
+            f"There are {ev_count} evidence lines, but some gaps limit certainty."
         )
     else:
         explanation = (
-            f"Bu sonuç düşük güvenle verilmiştir. "
-            f"Kanıt yetersiz veya state bilgisi eksik. Ek log ile doğrulama önerilir."
+            f"This result has low confidence. "
+            f"Evidence is insufficient or state information is missing. Validation with additional logs is recommended."
         )
 
     if limiting:
-        explanation += " Kısıtlayıcı faktörler: " + "; ".join(limiting) + "."
+        explanation += " Limiting factors: " + "; ".join(limiting) + "."
 
     return ConfidenceBreakdown(
         total_score=round(total, 1),

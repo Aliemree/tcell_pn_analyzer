@@ -110,10 +110,10 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
-        result.warnings.append("Geçersiz ZIP dosyası. Dosya bozuk olabilir.")
+        result.warnings.append("Invalid ZIP file. The file may be corrupted.")
         return result
     except Exception as e:
-        result.warnings.append(f"ZIP dosyası açılamadı: {str(e)}")
+        result.warnings.append(f"ZIP file could not be opened: {str(e)}")
         return result
 
     with zf:
@@ -132,7 +132,7 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
             if ".." in safe_name or safe_name.startswith("/"):
                 result.ignored_count += 1
                 result.warnings.append(
-                    f"Güvenlik: '{info.filename}' yol geçişi içeriyor, atlandı."
+                    f"Security: '{info.filename}' contains path traversal and was skipped."
                 )
                 continue
 
@@ -157,7 +157,7 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
             if info.file_size > MAX_FILE_SIZE_BYTES:
                 result.ignored_count += 1
                 result.warnings.append(
-                    f"'{safe_name}' çok büyük ({info.file_size // (1024*1024)}MB), atlandı."
+                    f"'{safe_name}' is too large ({info.file_size // (1024*1024)}MB) and was skipped."
                 )
                 result.files.append(ExtractedFile(
                     filename=safe_name,
@@ -172,7 +172,7 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
             total_extracted_size += info.file_size
             if total_extracted_size > MAX_TOTAL_SIZE_BYTES:
                 result.warnings.append(
-                    "Toplam çıkarılmış boyut 200MB'ı aştı, kalan dosyalar atlanıyor."
+                    "Total extracted size exceeded 200MB; remaining files will be skipped."
                 )
                 break
 
@@ -181,7 +181,7 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
                 raw = zf.read(info.filename)
             except Exception as e:
                 result.corrupted_count += 1
-                result.warnings.append(f"'{safe_name}' okunamadı: {str(e)}")
+                result.warnings.append(f"'{safe_name}' could not be read: {str(e)}")
                 result.files.append(ExtractedFile(
                     filename=safe_name,
                     content="",
@@ -195,7 +195,7 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
             if _is_null_or_corrupt(raw):
                 result.corrupted_count += 1
                 result.warnings.append(
-                    f"'{safe_name}' bozuk veya boş veri içeriyor, atlandı."
+                    f"'{safe_name}' is corrupted or contains empty data and was skipped."
                 )
                 result.files.append(ExtractedFile(
                     filename=safe_name,
@@ -215,13 +215,13 @@ def extract_zip_safe(data: bytes) -> ZipExtractionResult:
                 except UnicodeDecodeError:
                     result.corrupted_count += 1
                     result.warnings.append(
-                        f"'{safe_name}' karakter kodlaması çözülemedi, atlandı."
+                        f"'{safe_name}' character encoding could not be resolved and was skipped."
                     )
                     continue
 
             if not text.strip():
                 result.ignored_count += 1
-                result.warnings.append(f"'{safe_name}' boş dosya, atlandı.")
+                result.warnings.append(f"'{safe_name}' is empty and was skipped.")
                 continue
 
             result.supported_count += 1

@@ -23,28 +23,28 @@ def generate_user_summary(
     result: ClassificationResult,
 ) -> str:
     """
-    Generate user-friendly Türkçe summary.
-    Format: "Ne oldu? → Sorun nerede? → Ne yapılmalı?"
+    Generate user-friendly English summary.
+    Format: "What happened? -> Where is the issue? -> What should be done?"
     """
     parts: list[str] = []
 
-    # Ne oldu?
+    # What happened?
     parts.append(f"[{result.classification}]")
 
-    # PN durumu
+    # PN state
     if state.pn_state == PnState.RECEIVED:
-        parts.append("PN alındı (doğrudan).")
+        parts.append("PN was received directly.")
     elif state.pn_state == PnState.INFERRED:
-        parts.append("PN alınmış (dolaylı kanıt).")
+        parts.append("PN was inferred from downstream evidence.")
     elif state.pn_state == PnState.NOT_FOUND:
-        parts.append("PN cihaza ulaşmadı.")
+        parts.append("PN did not reach the device.")
 
-    # Ana açıklama
+    # Main explanation
     parts.append(result.explanation)
 
     # Secondary issues
     if result.secondary_issues:
-        parts.append(f"Ek sorunlar: {'; '.join(result.secondary_issues)}.")
+        parts.append(f"Additional issues: {'; '.join(result.secondary_issues)}.")
 
     return " ".join(parts)
 
@@ -110,13 +110,13 @@ def generate_why_explanation(
     # Fill in missing why_not explanations
     if "CALL_SUCCESS" not in why_not and result.classification != "CALL_SUCCESS":
         if state.media_state != MediaState.ESTABLISHED:
-            why_not["CALL_SUCCESS"] = "Medya akışı kurulamadı"
+            why_not["CALL_SUCCESS"] = "Media flow was not established"
         else:
-            why_not["CALL_SUCCESS"] = "Başka sorunlar tespit edildi"
+            why_not["CALL_SUCCESS"] = "Other issues were detected"
 
     if "PN_FAILURE" not in why_not and result.classification != "PN_FAILURE":
         if state.pn_state in (PnState.RECEIVED, PnState.INFERRED):
-            why_not["PN_FAILURE"] = "PN alındığı kanıtlandı"
+            why_not["PN_FAILURE"] = "PN receipt was proven"
 
     return {
         "why_this_result": why_this,
@@ -127,18 +127,18 @@ def generate_why_explanation(
 def _build_why_this(result: ClassificationResult, state: CanonicalAnalysisState) -> str:
     """Build explanation for why this classification was chosen."""
     reasons: dict[str, str] = {
-        "CLIENT_CRASH": f"JS_CRASH event'i tespit edildi. Crash state: {state.crash_state.value}",
-        "PN_FAILURE": f"PN event'i bulunamadı. PN state: {state.pn_state.value}",
-        "RACE_CONDITION": f"Token eksik. Token state: {state.token_state.value}",
-        "TOKEN_DELAY": f"Token gecikmeli alındı. Token state: {state.token_state.value}",
-        "XMPP_FAILURE": f"XMPP bağlantı hatası. XMPP state: {state.xmpp_state.value}",
-        "ICE_FAILURE": f"ICE bağlantısı başarısız. ICE state: {state.ice_state.value}",
-        "MEDIA_FAILURE": f"Medya kurulamadı. Media state: {state.media_state.value}",
-        "NETWORK_FAILURE": f"Ağ hatası. Network state: {state.network_state.value}",
-        "CALL_SUCCESS": f"Tüm fazlar başarılı. Media: {state.media_state.value}",
-        "CALL_MISSED": "Çağrı cevaplanmadı",
-        "CALL_UNREACHABLE": "Karşı taraf ulaşılabilir değil",
-        "TIMEOUT_FAILURE": "Çağrı kurulumu zaman aşımına uğradı",
-        "GSM_CONFLICT": "GSM çağrısı aktifken VoIP çağrısı",
+        "CLIENT_CRASH": f"JS_CRASH event was detected. Crash state: {state.crash_state.value}",
+        "PN_FAILURE": f"No PN event was found. PN state: {state.pn_state.value}",
+        "RACE_CONDITION": f"Token was missing. Token state: {state.token_state.value}",
+        "TOKEN_DELAY": f"Token arrived late. Token state: {state.token_state.value}",
+        "XMPP_FAILURE": f"XMPP connection error. XMPP state: {state.xmpp_state.value}",
+        "ICE_FAILURE": f"ICE connection failed. ICE state: {state.ice_state.value}",
+        "MEDIA_FAILURE": f"Media was not established. Media state: {state.media_state.value}",
+        "NETWORK_FAILURE": f"Network error. Network state: {state.network_state.value}",
+        "CALL_SUCCESS": f"All phases succeeded. Media: {state.media_state.value}",
+        "CALL_MISSED": "The call was not answered",
+        "CALL_UNREACHABLE": "The remote party was unreachable",
+        "TIMEOUT_FAILURE": "Call setup timed out",
+        "GSM_CONFLICT": "VoIP call occurred while a GSM call was active",
     }
     return reasons.get(result.classification, result.explanation)

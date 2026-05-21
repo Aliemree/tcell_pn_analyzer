@@ -103,15 +103,6 @@ def generate_explanation(result: AnalysisResult) -> str:
             f"(detected {media_count} CONNECTION_STATS sample(s))."
         )
 
-    # ── Call duration ──
-    if result.call_duration_sec and result.call_duration_sec > 0:
-        minutes = int(result.call_duration_sec // 60)
-        seconds = int(result.call_duration_sec % 60)
-        if minutes > 0:
-            parts.append(f"Call duration: {minutes} minutes {seconds} seconds.")
-        else:
-            parts.append(f"Call duration: {seconds} seconds.")
-
     # ── Termination ──
     if _event_present(timeline, EventType.CALL_TERMINATED):
         # Find reason
