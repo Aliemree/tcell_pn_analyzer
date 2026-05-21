@@ -8,7 +8,7 @@ const CLASSIFICATIONS = [
   "ALL",
   "PN_FAILURE",
   "RACE_CONDITION",
-  "TOKEN_DELAY",
+
   "XMPP_FAILURE",
   "ICE_FAILURE",
   "MEDIA_FAILURE",
@@ -155,6 +155,7 @@ export default function HistoryPage() {
   };
 
   return (
+    <div className="flex-1 overflow-y-auto">
     <main className="max-w-6xl mx-auto px-4 py-8">
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
@@ -380,5 +381,6 @@ export default function HistoryPage() {
         </div>
       )}
     </main>
+    </div>
   );
 }

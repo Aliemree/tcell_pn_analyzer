@@ -130,7 +130,6 @@ def _build_why_this(result: ClassificationResult, state: CanonicalAnalysisState)
         "CLIENT_CRASH": f"JS_CRASH event was detected. Crash state: {state.crash_state.value}",
         "PN_FAILURE": f"No PN event was found. PN state: {state.pn_state.value}",
         "RACE_CONDITION": f"Token was missing. Token state: {state.token_state.value}",
-        "TOKEN_DELAY": f"Token arrived late. Token state: {state.token_state.value}",
         "XMPP_FAILURE": f"XMPP connection error. XMPP state: {state.xmpp_state.value}",
         "ICE_FAILURE": f"ICE connection failed. ICE state: {state.ice_state.value}",
         "MEDIA_FAILURE": f"Media was not established. Media state: {state.media_state.value}",

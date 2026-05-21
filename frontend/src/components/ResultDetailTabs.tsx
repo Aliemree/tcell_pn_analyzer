@@ -387,7 +387,7 @@ function getUserExperience(cls: string): string {
   const map: Record<string, string> = {
     PN_FAILURE: "The user never received the incoming-call notification.",
     RACE_CONDITION: "The notification arrived but the app could not get ready in time.",
-    TOKEN_DELAY: "Call setup was delayed and the user waited longer than expected.",
+
     XMPP_FAILURE: "Call signaling could not be delivered.",
     ICE_FAILURE: "The voice connection could not be established.",
     MEDIA_FAILURE: "The connection was established but media did not flow.",

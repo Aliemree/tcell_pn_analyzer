@@ -14,9 +14,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen antialiased">
+      <body className="h-screen flex flex-col overflow-hidden antialiased">
         <Navbar />
-        <div className="min-h-[calc(100vh-56px)]">{children}</div>
+        <div className="flex-1 min-h-0 flex flex-col">{children}</div>
       </body>
     </html>
   );

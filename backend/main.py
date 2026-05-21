@@ -243,6 +243,13 @@ def _extract_remote_party(session, b_client: Optional[str] = None) -> tuple[Opti
 
         # ── Callee (A Client) Detection ──
         if not callee:
+            # iOS: PN payload "j" field captured in VOIP_PN_IOS event metadata
+            if ev.event_type.value == "VOIP_PN_IOS":
+                jid = meta.get("callee_msisdn")
+                if jid and jid != b_client:
+                    callee = jid
+
+        if not callee:
             # Android: to_jid from metadata (outgoing call target)
             jid = meta.get("to_jid")
             if jid:
@@ -384,6 +391,10 @@ def _extract_room_name_from_session(session) -> Optional[str]:
         return session.room_name
     # Scan events for bipRoomName or conference room patterns
     for ev in session.events:
+        # Check event metadata first (engine stores room_name from VoipPnFetcher lines here)
+        rn = ev.metadata.get("room_name")
+        if rn and _re.match(r"\d{10,12}_[a-f0-9\-]+_call", rn):
+            return rn
         raw = ev.raw_line
         # iOS: "bipRoomName" : "905395952726_2a2d498b-f8fa-410b-8d15-16b377b75712_call"
         m = _re.search(r'"?bipRoomName"?\s*[=:]\s*"?(\d{10,12}_[a-f0-9\-]+_call)"?', raw)
@@ -509,7 +520,7 @@ def _analyze_log(
     a_client_fallback = _extract_a_client_from_content(content, b_client_msisdn)
 
     # 5. Analyze each session
-    _MAX_TL = 20  # cap timeline length for time-range mode
+    _MAX_TL = 60  # cap timeline length
     results: list[AnalysisResult] = []
     for session in sessions:
         # Build timeline, then reanchor delta_ms to PN moment (T0)
@@ -567,6 +578,9 @@ def _analyze_log(
         # ── Action plan (Phase 7) ──
         actions = generate_action_plan(classification.value, canonical_state, evidence_count)
 
+        # ── Room name (must come before callee extraction to enable room_name→callee fallback) ──
+        room_name = _extract_room_name_from_session(session)
+
         # ── Extract caller/callee info ──
         caller_msisdn = _extract_msisdn_from_filename(filename)
         if not caller_msisdn:
@@ -589,11 +603,18 @@ def _analyze_log(
         if not callee_msisdn and len(sessions) == 1:
             callee_msisdn = a_client_fallback
 
+        # PN payload window fallback: search raw content near PN timestamp for "j" field
+        if not callee_msisdn and session_pn_ts and content:
+            _pn_str = session_pn_ts.strftime("%Y/%m/%d %H:%M:%S")
+            _idx = content.find(_pn_str)
+            if _idx >= 0:
+                _window = content[_idx: _idx + 600]
+                _m_j = _re.search(r'"j":\s*(\d{10,12})', _window)
+                if _m_j and _m_j.group(1) != b_client_msisdn:
+                    callee_msisdn = _m_j.group(1)
+
         # ── Call resume count ──
         resume_count = _count_call_resumes(session)
-
-        # ── Room name ──
-        room_name = _extract_room_name_from_session(session)
 
         # Build result
         result = AnalysisResult(
@@ -636,7 +657,7 @@ def _map_canonical_to_classification(canonical_cls: str) -> Classification | Non
         "CLIENT_CRASH": Classification.UNKNOWN_FAILURE,  # No dedicated enum yet
         "PN_FAILURE": Classification.PN_FAILURE,
         "RACE_CONDITION": Classification.RACE_CONDITION,
-        "TOKEN_DELAY": Classification.RACE_CONDITION,
+        "TOKEN_DELAY": Classification.CALL_SUCCESS,
         "XMPP_FAILURE": Classification.XMPP_FAILURE,
         "GSM_CONFLICT": Classification.GSM_CONFLICT,
         "ICE_FAILURE": Classification.ICE_FAILURE,

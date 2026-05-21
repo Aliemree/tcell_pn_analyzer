@@ -101,8 +101,8 @@ def build_canonical_state(
     has_missing = "TOKEN_MISSING" in types
 
     if has_ready and has_missing:
-        # Token was missing initially, then became ready → DELAYED
-        state.token_state = TokenState.DELAYED
+        # Token was missing initially, then became ready → still READY (delay is normal)
+        state.token_state = TokenState.READY
         _record("token_state", ids_by_type.get("TOKEN_MISSING", []))
         _record("token_state", ids_by_type.get("TOKEN_READY", []))
     elif has_ready:

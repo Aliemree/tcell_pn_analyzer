@@ -24,7 +24,6 @@ from models.schemas import (
 _CRITICAL_CRITERIA: list[tuple[str, str, str]] = [
     ("PN_NOT_FOUND", "PN did not reach the device", "critical"),
     ("TOKEN_MISSING", "Push token is missing", "high"),
-    ("TOKEN_DELAYED", "Token arrived late (>5s)", "medium"),
     ("XMPP_TIMEOUT", "XMPP connection timed out", "high"),
     ("ICE_FAILED", "ICE connection failed", "critical"),
     ("MEDIA_NOT_ESTABLISHED", "ICE OK but media was not established", "critical"),

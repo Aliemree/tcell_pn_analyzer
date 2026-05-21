@@ -14,7 +14,7 @@ export type ClassificationKey =
   | "PN_FAILURE"
   | "RACE_CONDITION"
   | "TOKEN_RACE_CONDITION"
-  | "TOKEN_DELAY"
+
   | "NETWORK_FAILURE"
   | "NETWORK_ISSUE"
   | "XMPP_FAILURE"
@@ -91,13 +91,7 @@ const STYLES: Record<string, ClassificationStyle> = {
     solid: "bg-orange-500",
     severity: "warning",
   },
-  TOKEN_DELAY: {
-    label: "Token Delay",
-    text: "text-yellow-300",
-    bg: "bg-yellow-500/20 border border-yellow-500/40",
-    solid: "bg-yellow-500",
-    severity: "warning",
-  },
+
   NETWORK_FAILURE: {
     label: "Network Failure",
     text: "text-red-300",

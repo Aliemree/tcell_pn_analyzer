@@ -56,6 +56,14 @@ _EVENT_DESCRIPTIONS: dict[EventType, str] = {
     EventType.GSM_ACTIVE: "⚠ GSM/cellular call detected (conflict)",
     EventType.TRANSPORT_EMPTY: "⚠ Transport empty – possible ICE/network issue",
     EventType.NETWORK_INFO: "Network type information",
+    # iOS-specific
+    EventType.VOIP_PN_IOS: "VoIP push notification received (iOS)",
+    EventType.CALLKIT_INCOMING: "CallKit: incoming call reported to system",
+    EventType.CALL_ANSWERED: "Call answered",
+    # Notification Service Extension
+    EventType.NSE_PN_RECEIVED: "NSE: push notification received",
+    EventType.NSE_COMPLETED: "NSE: extension completed",
+    EventType.NSE_XMPP_CONNECTED: "NSE: XMPP connected",
 }
 
 
@@ -132,10 +140,24 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
             delta_ms = int((ev_ts - first_ts).total_seconds() * 1000)
 
         # Build description with metadata
-        desc = _EVENT_DESCRIPTIONS.get(ev.event_type, ev.event_type.value)
+        _base = _EVENT_DESCRIPTIONS.get(ev.event_type)
+        if _base is not None:
+            desc = _base
+        else:
+            # Show actual log content for events without a pre-defined description
+            _raw = ev.raw_line.strip()
+            # Strip leading timestamp (YYYY/MM/DD HH:MM:SS:SSS = 23 chars + 2 spaces)
+            if len(_raw) > 25 and _raw[4] == '/' and _raw[7] == '/':
+                _raw = _raw[25:].strip()
+            desc = _raw[:200]
 
         # Enrich description with metadata
         if ev.event_type == EventType.CALL_TERMINATED:
+            # Use raw log content so each termination event shows its actual reason
+            _raw = ev.raw_line.strip()
+            if len(_raw) > 25 and _raw[4] == '/' and _raw[7] == '/':
+                _raw = _raw[25:].strip()
+            desc = _raw[:200] if _raw else desc
             reason = ev.metadata.get("reason") or ev.metadata.get("end_reason")
             call_status = ev.metadata.get("call_status")
             if reason:
@@ -160,9 +182,15 @@ def build_timeline(session: CallSession) -> list[TimelineEntry]:
             if error_detail:
                 desc += f" ({error_detail})"
         elif ev.event_type in (EventType.ROOM_JOINED, EventType.CONFERENCE_JOINED):
+            call_id = ev.metadata.get("call_id")
             room = ev.metadata.get("room_name")
-            if room:
-                desc += f" ({room})"
+            if call_id or room:
+                parts = []
+                if call_id:
+                    parts.append(f"callId: {call_id}")
+                if room:
+                    parts.append(f"roomName: {room}")
+                desc = ", ".join(parts)
         elif ev.event_type == EventType.XMPP_CONNECTING:
             caller = ev.metadata.get("caller", "")
             if caller:

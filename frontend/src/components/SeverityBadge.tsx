@@ -68,7 +68,6 @@ export function classificationToSeverity(classification: string): Severity {
   )
     return "medium";
   if (
-    cls === "TOKEN_DELAY" ||
     cls === "GSM_CONFLICT" ||
     cls === "USER_NO_ANSWER" ||
     cls === "CALL_MISSED"

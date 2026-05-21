@@ -132,6 +132,10 @@ RULES: list[PatternRule] = [
     (re.compile(r"VOIP.*PayloadHandleBlock.*Push\s+Message\s+Type\s*:\s*(?P<pn_type>\w+)"),
      EventType.VOIP_PN_IOS, _extract_meta),
 
+    # iOS VoIP PN payload JSON continuation line: "j": MSISDN = callee
+    (re.compile(r'"j":\s*(?P<callee_msisdn>\d{10,12})\b'),
+     EventType.VOIP_PN_IOS, _extract_meta),
+
     # ── CallKit Incoming Call (iOS) ──
     (re.compile(r"CallModule.*ReportNewIncomingCall.*(?:Caller|No\s+Error)"),
      EventType.CALLKIT_INCOMING, None),
@@ -267,6 +271,10 @@ RULES: list[PatternRule] = [
 
     (re.compile(r"CallModule.*StateMachine.*to\s+joined\s+for\s+callId:\s*(?P<call_id>[A-Za-z0-9\-]+)"),
      EventType.CONFERENCE_JOINED, _extract_meta),
+
+    # iOS: CallModule Manager log — binds callId to roomName; primary room_name source
+    (re.compile(r"CallModule.*Manager.*callId\s+is\s+(?P<call_id>[a-f0-9\-]{36}).*roomName\s+is\s+(?P<room_name>[\w\-]+_call)"),
+     EventType.ROOM_JOINED, _extract_meta),
 
     # ── ICE / WebRTC ──
     (re.compile(r"oniceconnectionstatechange\s+checking"),
@@ -601,6 +609,7 @@ def extract_events(parsed_lines: list[ParsedLine]) -> list[LogEvent]:
                     EventType.CALL_TERMINATED,
                     EventType.XMPP_CONNECTING, EventType.NETWORK_INFO,
                     EventType.CALL_MISSED,
+                    EventType.CALL_INITIATE,  # XMPPMessaging rule fires before from_jid rule in same second
                 }
                 if event_type not in dedup_exempt:
                     if ts_key in seen_timestamps[evt_key]:

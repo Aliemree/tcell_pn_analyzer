@@ -205,7 +205,7 @@ def _extract_pn_phase_timings(timeline: list[TimelineEntry], pn_ts: datetime) ->
 
 
 # ── Timeline Priority & Limiting ────────────────────────────
-MAX_TIMELINE_EVENTS = 20
+MAX_TIMELINE_EVENTS = 60
 
 _TIMELINE_PRIORITY: dict[EventType, int] = {
     # Errors / critical events (highest priority)
@@ -215,7 +215,7 @@ _TIMELINE_PRIORITY: dict[EventType, int] = {
     EventType.ICE_FAILED: 1,
     EventType.CALL_FAILED: 1,
     EventType.CALL_ERROR: 1,
-    # PN
+    # PN + Room (key identifiers)
     EventType.PN_RECEIVED: 2,
     EventType.VOIP_PN: 2,
     EventType.VOIP_PN_IOS: 2,
@@ -223,11 +223,13 @@ _TIMELINE_PRIORITY: dict[EventType, int] = {
     EventType.MISSED_CALL_PN: 2,
     EventType.CALL_INITIATE: 2,
     EventType.CALL_INCOMING: 2,
+    EventType.ROOM_JOINED: 2,
     # Key milestones
     EventType.CALL_ANSWERED: 3,
     EventType.CALL_TERMINATED: 3,
     EventType.CALL_MISSED: 3,
     EventType.RINGING: 3,
+    EventType.CALL_ACTIVE: 3,
     # Signaling
     EventType.TOKEN_READY: 4,
     EventType.TOKEN_MISSING: 4,
@@ -448,20 +450,7 @@ def _classify_txn(flow: dict, session: CallSession) -> tuple[str, str]:
         )
         return "MEDIA_FAILURE", " ".join(parts)
 
-    # ═══ 4. TOKEN DELAY (token was missing initially → arrived later) ═══
-    if flow["token_delayed"]:
-        if flow["media_active"]:
-            return "TOKEN_DELAY", (
-                "PN received. Token was not ready initially (race condition) but arrived later. "
-                "RINGING was delayed until token became ready. "
-                "Despite the token delay, the call completed successfully with media established."
-            )
-        elif flow["ringing"]:
-            return "TOKEN_DELAY", (
-                "PN received. Token sync delay detected — "
-                "token was not ready when PN arrived but became ready before RINGING. "
-                "Call flow continued but there may have been a ringing delay."
-            )
+    # TOKEN_DELAY: token arrived late but call still flowed → treat as normal outcome
 
     # ═══ 5. TOKEN FAILURE (token never arrived) ═══
     if flow["token_missing"] and not flow["token_ready"]:
@@ -556,7 +545,7 @@ def _generate_summary(
             answered = "Call was answered. " if flow.get("call_answered") else ""
             parts.append(f"{answered}Signaling completed but media setup failed.")
         elif classification == "TOKEN_DELAY":
-            parts.append("Token was not ready when PN arrived but became ready later — RINGING was delayed.")
+            parts.append("Call flow completed normally.")
         elif classification == "TOKEN_RACE_CONDITION":
             parts.append("Token never became ready — race condition blocked call setup.")
         elif classification in ("NETWORK_ISSUE", "NETWORK_FAILURE", "XMPP_FAILURE"):
@@ -859,7 +848,7 @@ def analyze_by_txn(
     classification_map = {
         "PN_FAILURE": Classification.PN_FAILURE,
         "TOKEN_RACE_CONDITION": Classification.RACE_CONDITION,
-        "TOKEN_DELAY": Classification.TOKEN_DELAY,
+        "TOKEN_DELAY": Classification.CALL_SUCCESS,
         "NETWORK_ISSUE": Classification.NETWORK_FAILURE,
         "MEDIA_FAILURE": Classification.MEDIA_FAILURE,
         "CLIENT_CRASH": Classification.CLIENT_CRASH,
