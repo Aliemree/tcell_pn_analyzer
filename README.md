@@ -100,6 +100,9 @@ Set `POSTGRES_PASSWORD` in `.env` before starting the stack. Do not commit `.env
 | `POSTGRES_DB` | Local PostgreSQL database name |
 | `POSTGRES_USER` | Local PostgreSQL user |
 | `POSTGRES_PASSWORD` | Required local PostgreSQL password |
+| `POSTGRES_PORT` | PostgreSQL host port; defaults to `5432` |
+| `BACKEND_PORT` | FastAPI host port; defaults to `8000` |
+| `FRONTEND_PORT` | Next.js host port; defaults to `3000` |
 
 ## Run With Docker Compose
 
@@ -110,6 +113,8 @@ docker compose up --build
 ```
 
 Open the frontend at `http://localhost:3000`. The FastAPI documentation is available at `http://localhost:8000/docs`.
+
+The browser calls same-origin `/api/*` paths. Next.js proxies those requests to the backend service over the internal Compose network, so the Docker-only `backend` hostname is never exposed to browser code.
 
 Stop the stack:
 
