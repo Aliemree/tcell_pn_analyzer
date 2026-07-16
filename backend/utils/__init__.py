@@ -1,1 +1,1 @@
-# Utils package — shared utilities for NP_AI backend
+# Utils package — shared utilities for PN_AI backend

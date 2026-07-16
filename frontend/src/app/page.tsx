@@ -289,7 +289,7 @@ export default function Home() {
                 <div className="inline-flex items-center gap-3 mb-3">
                   <span className="text-5xl">📡</span>
                   <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent">
-                    EchoLens
+                    PN_AI
                   </h1>
                 </div>
                 <p className="text-gray-300 text-lg font-medium">VoIP Log Analysis Platform</p>
