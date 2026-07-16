@@ -34,20 +34,20 @@ _IOS_VOIP_TXN_RE = re.compile(
     re.IGNORECASE,
 )
 
-# callId: UUID format "callId: 7e44d260-f7ed-430c-80ec-85b35e9afabd"
+# callId: synthetic UUID format "callId: 00000000-0000-4000-8000-000000000000"
 _CALLID_RE = re.compile(
     r'(?:callId|callInternalId|call_id|for\s+callId)[=:\s]+\s*'
     r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})',
     re.IGNORECASE
 )
 
-# roomName: "roomName= 905012794285_9eaf44f0..." or "bipRoomName="
+# roomName: "roomName= 90XXXXXXXXXX_abcdef..." or "bipRoomName="
 _ROOMNAME_RE = re.compile(
     r'(?:roomName|bipRoomName|room|name)[=:\s]+\s*(\S*_call\S*|\S+_[0-9a-f]{6,}\S*)',
     re.IGNORECASE
 )
 
-# jid: "905377029510@tims.turkcell.com.tr"
+# jid: synthetic shape "905XXXXXXXXX@example.invalid"
 _JID_RE = re.compile(r'(905\d{9}@[a-z0-9\.\-]+)', re.IGNORECASE)
 
 # messageId

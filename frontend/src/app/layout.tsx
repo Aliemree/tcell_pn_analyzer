@@ -3,8 +3,8 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 
 export const metadata: Metadata = {
-  title: "EchoLens – VoIP Log Analyzer",
-  description: "Production-grade VoIP log analysis for Push Notification, XMPP, and WebRTC call flows",
+  title: "PN_AI – VoIP Log Analyzer",
+  description: "Deterministic VoIP log analysis for Push Notification, XMPP, and WebRTC call flows",
 };
 
 export default function RootLayout({

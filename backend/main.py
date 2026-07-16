@@ -1,5 +1,5 @@
 """
-NP_AI – VoIP Log Analysis System
+PN_AI – VoIP Log Analysis Platform
 FastAPI application entry point.
 """
 
@@ -113,8 +113,8 @@ _CALL_INDICATOR_EVENTS = {
 
 
 app = FastAPI(
-    title="NP_AI – VoIP Log Analyzer",
-    description="Production-grade VoIP log analysis for Push Notification, XMPP, and WebRTC call flows",
+    title="PN_AI – VoIP Log Analyzer",
+    description="Deterministic VoIP log analysis for Push Notification, XMPP, and WebRTC call flows",
     version="1.0.0",
 )
 
@@ -145,19 +145,19 @@ def _extract_b_client_from_content(content: str) -> Optional[str]:
     m = _re.search(r'bipUserId["\s:]+(\d{10,12})@', content)
     if m:
         return m.group(1)
-    # iOS: myJid is: 905366555440@tims.turkcell.com.tr (most reliable for iOS)
+    # iOS example: myJid is: 90XXXXXXXXXX@example.invalid
     m = _re.search(r"myJid\s+is:\s*(\d{10,12})@", content)
     if m:
         return m.group(1)
-    # Android: SendRegisterInteractor registerUser(905012794285
+    # Android example: SendRegisterInteractor registerUser(90XXXXXXXXXX
     m = _re.search(r"registerUser\((\d{10,12})", content)
     if m:
         return m.group(1)
-    # Android: RegistrationPresenter msisdn : 905012794285
+    # Android example: RegistrationPresenter msisdn : 90XXXXXXXXXX
     m = _re.search(r"RegistrationPresenter.*msisdn\s*:\s*(\d{10,12})", content)
     if m:
         return m.group(1)
-    # Android: RegisterPhoneVM simCardPhoneNumber: +905012794285
+    # Android example: RegisterPhoneVM simCardPhoneNumber: +90XXXXXXXXXX
     m = _re.search(r"simCardPhoneNumber:\s*\+?(\d{10,12})", content)
     if m:
         return m.group(1)
@@ -674,7 +674,7 @@ def _map_canonical_to_classification(canonical_cls: str) -> Classification | Non
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "NP_AI VoIP Log Analyzer"}
+    return {"status": "ok", "service": "PN_AI VoIP Log Analyzer"}
 
 
 # ── Preview Upload ──────────────────────────────────────────

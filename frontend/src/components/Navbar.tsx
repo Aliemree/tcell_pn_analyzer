@@ -22,7 +22,7 @@ export default function Navbar() {
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 shrink-0">
             <span className="text-lg font-black bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent tracking-tight">
-              EchoLens
+              PN_AI
             </span>
             <span className="hidden sm:block text-xs text-gray-500 font-mono border border-gray-700 rounded px-1.5 py-0.5">
               VoIP Analyzer

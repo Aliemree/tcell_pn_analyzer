@@ -1,94 +1,115 @@
-# NP_AI - VoIP Log Analysis System
+# PN_AI — VoIP Log Analysis Platform
 
-NP_AI is a deterministic troubleshooting platform for Turkcell BiP mobile logs. It analyzes Android and iOS application logs to diagnose Push Notification, XMPP signaling, and WebRTC media issues in VoIP call flows.
+PN_AI is a deterministic platform for extracting evidence from Android and iOS VoIP logs and classifying likely failure causes.
 
-## What It Does
+> [!IMPORTANT]
+> PN_AI is an independent engineering project developed during the Turkcell USİD internship program around a real VoIP log analysis problem. It is not an official Turkcell product. No company logs, credentials or customer data are included in this repository.
 
-The analyzer answers questions such as:
+## Screenshots
 
-| Question | Detected Evidence |
+Verified application screenshots are not currently stored in the repository. See [`docs/screenshots/README.md`](docs/screenshots/README.md) for the capture checklist. No placeholder or third-party image is used here.
+
+## Problem
+
+VoIP troubleshooting often requires correlating events spread across large mobile logs. Push Notification delivery, token readiness, XMPP signaling, ICE negotiation and media state can fail independently, while the useful evidence remains mixed with unrelated application activity.
+
+## Solution
+
+PN_AI narrows analysis to a transaction or time range, normalizes Android and iOS events, groups related events into sessions and evaluates the resulting state with deterministic rules. The output includes a root-cause classification, supporting evidence, a relative timeline and recommended checks.
+
+## Key Features
+
+- Android and iOS log parsing with automatic platform detection
+- TxnID, Call ID, room and session correlation
+- Push Notification, token, XMPP, ICE, media, crash and termination event extraction
+- Deterministic state construction and root-cause classification
+- Consistency checks, confidence breakdown and secondary issue reporting
+- Evidence lists, relative timelines and technical or executive reports
+- PostgreSQL-backed analysis history
+- ZIP preview and safe extraction checks
+- PII masking utilities for identifiers found in logs
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A[Log or ZIP upload] --> B[Preview and platform detection]
+    B --> C[Parser and identifier extraction]
+    C --> D[Event extraction]
+    D --> E[Sessionization and TxnID analysis]
+    E --> F[Canonical state builder]
+    F --> G[Deterministic rule engine]
+    G --> H[Root cause, evidence and timeline]
+    H --> I[(PostgreSQL history)]
+    H --> J[Next.js results UI]
+```
+
+## Analysis Flow
+
+1. Preview the uploaded files and detect supported log content.
+2. Select a TxnID or time range and extract related identifiers.
+3. Normalize relevant Push Notification, token, XMPP, ICE and media events.
+4. Group events into call sessions and build a canonical state.
+5. Apply deterministic classification and consistency rules.
+6. Return the root cause, evidence, timeline and follow-up actions.
+7. Store the analysis result in PostgreSQL when persistence is available.
+
+## Technology Stack
+
+| Layer | Technologies |
 |---|---|
-| Did the push notification arrive? | `PN_RECEIVED` / `PN_FAILURE` |
-| Did the app wake up? | `APP_WAKE` / `APP_LAUNCH` |
-| Was the token ready? | `TOKEN_READY` / `TOKEN_MISSING` / `TOKEN_DELAY` |
-| Was XMPP connected? | `XMPP_CONNECTED` / `XMPP_ERROR` / `XMPP_TIMEOUT` |
-| Was the call answered and joined? | `CALL_ANSWERED` / `CONFERENCE_JOINED` |
-| Did ICE succeed? | `ICE_CONNECTED` / `ICE_FAILED` / `ICE_TIMEOUT` |
-| Did media flow? | `MEDIA_ESTABLISHED` / `P2P_ESTABLISHED` |
-| Was there a client crash? | `JS_CRASH` / `JINGLE_TIMEOUT` |
-| Why did the call end? | `CALL_TERMINATED` + reason |
-| Who called whom? | Client A / Client B MSISDN and direction |
-
-The output is evidence-based. It does not guess; it explains the root cause from log signals.
-
-## Features
-
-- TxnID-focused analysis with a context window around the selected transaction.
-- Three-step frontend flow: upload, configure, results.
-- Automatic TxnID, Call ID, Room Name, platform, and session detection.
-- Client A/B MSISDN detection and call direction inference.
-- Android and iOS event extraction for PN, token, XMPP, ICE, media, crash, and termination states.
-- Secondary issue reporting in addition to the primary classification.
-- Timeline generation with prioritized evidence.
-- English root cause, summary, report, action plan, and UI text.
-- PostgreSQL-backed analysis history via Docker Compose.
-- Next.js frontend and FastAPI backend.
+| Backend | Python, FastAPI, Pydantic |
+| Analysis | Deterministic parsers, sessionization and rule engine |
+| Frontend | Next.js 14, React, TypeScript, Tailwind CSS |
+| Database | PostgreSQL 16 |
+| Runtime | Docker, Docker Compose |
 
 ## Project Structure
 
 ```text
-NP_AI/
+tcell_pn_analyzer/
 ├── backend/
-│   ├── main.py
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── canonical/
-│   ├── event_engine/
-│   ├── models/
-│   ├── parser/
-│   ├── report/
-│   ├── rule_engine/
-│   ├── sessionizer/
-│   ├── storage/
-│   │   └── db.py
-│   ├── timeline/
-│   ├── txn_analyzer/
-│   └── utils/
-├── frontend/
-│   ├── Dockerfile
-│   ├── next.config.js
-│   ├── package.json
-│   └── src/
-├── docker-compose.yml
-└── README.md
+│   ├── canonical/       # State construction, consistency and confidence
+│   ├── event_engine/    # Deterministic event extraction
+│   ├── parser/          # Android, iOS and shared log parsing
+│   ├── report/          # Evidence and report generation
+│   ├── rule_engine/     # Root-cause classification rules
+│   ├── sessionizer/     # Call-session grouping
+│   ├── storage/         # PostgreSQL persistence
+│   ├── timeline/        # Relative event timeline
+│   ├── txn_analyzer/    # Transaction-focused analysis
+│   └── main.py          # FastAPI application
+├── frontend/            # Next.js application
+├── docs/screenshots/    # Screenshot capture guidance
+├── .env.example
+└── docker-compose.yml
 ```
 
-## Run With Docker
+## Configuration
 
-Requirements:
-
-| Tool | Version |
-|---|---|
-| Docker | 24+ |
-| Docker Compose | 2.20+ |
-
-Start the stack:
+Docker Compose requires a PostgreSQL password and reads it from a local `.env` file:
 
 ```bash
-docker compose up -d --build
+cp .env.example .env
 ```
 
-Services:
+Set `POSTGRES_PASSWORD` in `.env` before starting the stack. Do not commit `.env`.
 
-- `postgres`: PostgreSQL 16 on port `5432`
-- `backend`: FastAPI on port `8000`
-- `frontend`: Next.js on port `3000`
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_DB` | Local PostgreSQL database name |
+| `POSTGRES_USER` | Local PostgreSQL user |
+| `POSTGRES_PASSWORD` | Required local PostgreSQL password |
 
-Open the app at:
+## Run With Docker Compose
 
-```text
-http://localhost:3000
+Requirements: Docker Engine 24+ and Docker Compose 2.20+.
+
+```bash
+docker compose up --build
 ```
+
+Open the frontend at `http://localhost:3000`. The FastAPI documentation is available at `http://localhost:8000/docs`.
 
 Stop the stack:
 
@@ -96,7 +117,7 @@ Stop the stack:
 docker compose down
 ```
 
-Reset persisted analysis history:
+Remove the local analysis database as well:
 
 ```bash
 docker compose down -v
@@ -104,62 +125,64 @@ docker compose down -v
 
 ## API Endpoints
 
-| Endpoint | Description |
-|---|---|
-| `GET /health` | Backend health check |
-| `POST /api/preview-upload` | Preview uploaded files and detect IDs before full analysis |
-| `POST /api/analyze-case` | Main combined analysis endpoint |
-| `POST /api/analyze` | Analyze all detected sessions in a file |
-| `POST /api/analyze-txn` | Legacy TxnID analysis endpoint |
-| `POST /api/scan-critical` | Scan for critical cases |
-| `POST /api/scan-all` | Scan every detected session and return aggregate stats |
-| `GET /api/history` | Analysis history |
-| `GET /api/history/{id}` | Analysis detail |
-| `GET /api/history-filtered` | Filtered analysis history |
-| `DELETE /api/history/{id}` | Delete one history entry |
-| `GET /api/report/{id}/executive` | Executive Markdown report |
-| `GET /api/report/{id}/technical` | Technical Markdown report |
-| `GET /api/report/{id}/full` | Full JSON result |
-| `POST /api/export` | Export results |
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Service health |
+| `POST` | `/api/preview-upload` | Inspect files and detect identifiers before analysis |
+| `POST` | `/api/analyze` | Analyze detected sessions in an uploaded file |
+| `POST` | `/api/analyze-text` | Analyze submitted log text |
+| `POST` | `/api/analyze-txn` | Run TxnID-focused analysis |
+| `POST` | `/api/analyze-case` | Run the combined TxnID or time-range workflow |
+| `POST` | `/api/scan-critical` | Find sessions with critical classifications |
+| `POST` | `/api/scan-all` | Analyze all detected sessions and aggregate results |
+| `GET` | `/api/dashboard` | Return dashboard aggregates |
+| `GET` | `/api/history` | List recent analysis history |
+| `GET` | `/api/history/{row_id}` | Return one stored result |
+| `GET` | `/api/history-filtered` | Filter stored analysis history |
+| `DELETE` | `/api/history/{history_id}` | Delete one stored result |
+| `GET` | `/api/report/{analysis_id}/executive` | Generate an executive Markdown report |
+| `GET` | `/api/report/{analysis_id}/technical` | Generate a technical Markdown report |
+| `GET` | `/api/report/{analysis_id}/full` | Return the full stored JSON result |
+| `POST` | `/api/export` | Export analysis output |
 
-## Analysis Flow
+## Synthetic Example Result
 
-1. Find log lines containing the selected TxnID.
-2. Extract Call ID, Room Name, JID, platform, and related identifiers.
-3. Build a focused context window.
-4. Extract VoIP events with deterministic pattern matching.
-5. Group events into call sessions.
-6. Infer PN, token, XMPP, ICE, media, crash, network, and termination states.
-7. Classify the root cause.
-8. Generate summary, timeline, evidence, and recommended actions.
-9. Persist the result in PostgreSQL.
+The following example is entirely artificial and does not represent a real subscriber, device or company log:
 
-## Classification Examples
+```json
+{
+  "txn_id": "synthetic-txn-001",
+  "platform": "android",
+  "classification": "ICE_FAILURE",
+  "root_cause": "ICE negotiation did not reach a connected state in the selected session.",
+  "canonical_state": {
+    "pn_state": "RECEIVED",
+    "token_state": "READY",
+    "xmpp_state": "CONNECTED",
+    "ice_state": "FAILED",
+    "media_state": "NOT_ESTABLISHED"
+  },
+  "evidence": [
+    "00:00.000 — synthetic PN_RECEIVED event",
+    "00:00.240 — synthetic TOKEN_READY event",
+    "00:02.100 — synthetic ICE_FAILED event"
+  ]
+}
+```
 
-| Classification | Meaning |
-|---|---|
-| `CALL_SUCCESS` | The call completed successfully |
-| `NORMAL_USER_TERMINATION` | The call ended normally |
-| `CLIENT_CRASH` | A JS/Hermes crash terminated the WebRTC stack |
-| `MEDIA_FAILURE` | Media could not be established or did not flow |
-| `PN_FAILURE` | Push notification did not reach the device |
-| `TOKEN_DELAY` | Token was not ready when PN arrived, then became ready later |
-| `RACE_CONDITION` | PN arrived but token never became ready |
-| `NETWORK_FAILURE` | Network connection failed or dropped |
-| `XMPP_FAILURE` | XMPP signaling failed or timed out |
-| `ICE_FAILURE` | Peer-to-peer media path could not be established |
-| `GSM_CONFLICT` | A GSM call conflicted with the VoIP call |
-| `DTLS_FAILURE` | DTLS handshake failed |
-| `TIMEOUT_FAILURE` | Setup started but did not complete in time |
-| `CALL_MISSED` | The call rang but was not answered |
-| `CALL_UNREACHABLE` | The target device was unreachable |
+## Privacy
 
-## Troubleshooting
+- Do not commit production logs, exported reports, phone numbers, tokens or user identifiers.
+- `.gitignore` excludes common log, text, archive, database and local environment files.
+- Use synthetic fixtures for documentation and testing.
+- Review every screenshot for identifiers and company information before publishing it.
 
-| Problem | Check |
-|---|---|
-| Backend does not start | `docker compose logs backend` |
-| PostgreSQL connection fails | `docker compose logs postgres` and `docker compose ps` |
-| Frontend cannot reach the API | Confirm `frontend`, `backend`, and `postgres` are all `Up` |
-| Ports 8000 or 3000 are busy | Stop the conflicting process or run `docker compose down` |
-| History disappeared | The `postgres_data` volume may have been removed with `docker compose down -v` |
+## Testing and Limitations
+
+The repository does not currently include an automated backend test suite. Validation therefore focuses on Python compilation, application import, frontend production build and Docker Compose configuration.
+
+Classification is deterministic and depends on the event patterns present in the selected log context. Missing, reordered or previously unseen log formats can produce incomplete states. The platform supports troubleshooting workflows; it does not replace production observability, security review or operator judgment.
+
+## License
+
+No license file is currently included. All rights remain with the repository owner unless a license is added later.
